@@ -17,3 +17,7 @@ certs/
 # 杂项
 *.log
 .DS_Store
+
+# Java 构建产物
+target/
+*.i

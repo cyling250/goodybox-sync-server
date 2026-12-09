@@ -1,0 +1,16 @@
+# ============================================================
+# 本地开发/测试存储：H2 文件库，MODE=MySQL 兼容生产方言与同一份 schema。
+# ============================================================
+spring:
+  datasource:
+    url: jdbc:h2:file:./data/sync-h2;MODE=MySQL;CASE_INSENSITIVE_IDENTIFIERS=TRUE;AUTO_SERVER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+logging:
+  file:
+    name: ${GOODYBOX_SYNC_LOG_DIR:data/logs}/server.log

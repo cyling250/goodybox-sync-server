@@ -1,0 +1,14 @@
+# ============================================================
+# 生产存储：腾讯云 MySQL（TencentDB）。凭据经环境变量注入，不入仓。
+# 内网互通（同 VPC/安全组）见 docs/deploy.md。
+# ============================================================
+spring:
+  datasource:
+    url: jdbc:mysql://${GOODYBOX_SYNC_MYSQL_HOST}:${GOODYBOX_SYNC_MYSQL_PORT:3306}/${GOODYBOX_SYNC_MYSQL_DB:goodybox_sync}?useUnicode=true&characterEncoding=utf8&useSSL=true&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    username: ${GOODYBOX_SYNC_MYSQL_USER}
+    password: ${GOODYBOX_SYNC_MYSQL_PASSWORD}
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql

@@ -1,0 +1,38 @@
+# ============================================================
+# GoodyBox Sync Server 公共配置（profile 语义见下）。
+# 环境变量与 Node 版同名（GOODYBOX_SYNC_*），部署手册不变口径。
+# ============================================================
+server:
+  port: ${GOODYBOX_SYNC_PORT:8080}
+  # 写体上限（协议 §1：413）——Tomcat 层收口 + Filter 双保险
+  tomcat:
+    # 413 拒收后允许吞掉的残余请求体上限（超过则断连；2MB 覆盖正常拒绝场景）
+    max-swallow-size: 2MB
+    max-http-form-post-size: 1MB
+
+spring:
+  application:
+    name: goodybox-sync-server
+  profiles:
+    default: local
+  web:
+    resources:
+      add-mappings: false
+  mvc:
+    throw-exception-if-no-handler-found: true
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+
+app:
+  # 邀请码白名单（逗号分隔；空 = 注册关闭）
+  invites: ${GOODYBOX_SYNC_INVITE:}
+  # 墓碑保留天数（到期物理清除）
+  tombstone-keep-days: ${GOODYBOX_SYNC_TOMBSTONE_KEEP_DAYS:90}
+  # /auth/* 限速：每 IP 每分钟
+  auth-rate-limit: 10
+  # 长轮询挂起时长（毫秒）
+  long-poll-timeout-ms: 25000
