@@ -1,0 +1,20 @@
+{
+  "name": "goodybox-sync-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GoodyBox 待办云端同步 · 服务端（Node 24 + TS 原生跑 + node:sqlite，零外部运行时依赖；协议真源 docs/protocol.md）",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}
