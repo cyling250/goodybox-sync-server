@@ -61,11 +61,12 @@ class HttpBoundaryTest extends AbstractApiTest {
     @Test
     void chunkedSmallBody_notRejected() throws Exception {
         String t = register("chunksmall", "d");
-        // ≤1MB 分块体（8 字节一切，强制多块）正常处理，证明计数限流不误伤
-        String resp = sendChunked("/api/v1/push/register", t,
-                "{\"honorToken\":\"chunk-ok\"}".getBytes(StandardCharsets.UTF_8), 8);
+        // ≤1MB 分块体（8 字节一切，强制多块）正常处理，证明计数限流不误伤；
+        // 空批量 push（T-135 砍 push 域后改走同步端点）回 {"applied":[],"cursor":0}
+        String resp = sendChunked("/api/v1/sync/push", t,
+                "{\"items\":[]}".getBytes(StandardCharsets.UTF_8), 8);
         assertThat(resp).startsWith("HTTP/1.1 200");
-        assertThat(resp).contains("\"ok\":true");
+        assertThat(resp).contains("\"applied\":[]");
     }
 
     @Test

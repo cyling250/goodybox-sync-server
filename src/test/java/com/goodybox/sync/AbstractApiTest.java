@@ -51,7 +51,6 @@ public abstract class AbstractApiTest {
     void resetState() {
         // H2 内存库随上下文缓存跨类共享：每用例清表保证隔离（上下文重建太慢）
         rateLimiter.reset();
-        jdbc.execute("DELETE FROM push_tokens");
         jdbc.execute("DELETE FROM sync_items");
         jdbc.execute("DELETE FROM devices");
         jdbc.execute("DELETE FROM users");

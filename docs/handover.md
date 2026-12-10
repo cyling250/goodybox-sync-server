@@ -1,15 +1,21 @@
 # 项目交接文档（goodybox-sync-server）
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（暂无）。
-> 最后更新：2026-12-10 17:3x · Agent_20261210110000
+> 最后更新：2026-12-10 18:0x · Agent_20261210110000
 
 ## 项目快照
 - GoodyBox 待办云同步服务端：Java 21 + Spring Boot 3.3.4 + MyBatis-Plus 3.5.7，yudao-mini 分层（controller/service/dal/dto）；存储生产腾讯云 MySQL、本地/测试 H2 MODE=MySQL。
-- 业务域：auth（注册/登录/设备/改密，scrypt + token SHA-256 哈希查库）+ sync（pull/push LWW、长轮询 /sync/wait、墓碑 90 天清扫）+ push token 注册 + 登录审计（login_logs 表，四端点+限速埋点，REQUIRES_NEW 独立事务，90 天清扫）。协议唯一契约：docs/protocol.md v1.2（401=登录已失效，请重新登录——客户端收到即终止同步会话并要求重登；登录失败同走 401 文案独立防枚举）。
+- 业务域：auth（注册/登录/设备/改密，scrypt + token SHA-256 哈希查库）+ sync（pull/push LWW、长轮询 /sync/wait、墓碑 90 天清扫）+ 登录审计（login_logs 表，四端点+限速埋点，REQUIRES_NEW 独立事务，90 天清扫）。**push 域已整体砍除**（T-135 产品裁定：APP 未立项不留预留，移动端常驻后台无服务端推送场景；协议 v1.3 端点 10→9）。协议唯一契约：docs/protocol.md v1.3（401=登录已失效，请重新登录——客户端收到即终止同步会话并要求重登；登录失败同走 401 文案独立防枚举）。
+- 数据库四表：users / devices / sync_items（UNIQUE(user_id,rev) 取号兜底）/ login_logs（登录审计）。
 - 部署：systemd 单机（docs/deploy.md），TLS 可选直出（GOODYBOX_SYNC_TLS_ENABLED/CERT/KEY，缺省明文）；外部依赖仅 MySQL——Redis/Nacos/主从均经裁决不加（详见 docs/optimization/ledger.md 基线节）。
-- 常用命令：`mvn test`（65 用例 + jacoco 报告 target/site/jacoco/）；JDK 21 切换前缀 `JAVA_HOME="D:\JAVA\jdk21" PATH="/d/JAVA/jdk21/bin:$PATH"`；依赖已缓存，下载走代理 http://127.0.0.1:17890。
+- 常用命令：`mvn test`（63 用例 + jacoco 报告 target/site/jacoco/）；JDK 21 切换前缀 `JAVA_HOME="D:\JAVA\jdk21" PATH="/d/JAVA/jdk21/bin:$PATH"`；依赖已缓存，下载走代理 http://127.0.0.1:17890。
 - 红线：不改 protocol.md wire 语义；生产凭据只走环境变量不入仓；jacoco 未设 check 门槛（勿擅自加）。
 
 ## 历史任务
+### T-135 砍除 push 域（产品裁定：APP 未立项不留预留）
+- 执行智能体：Agent_20261210110000
+- 结果：✅ PushController/PushTokenDO/PushTokenMapper 三文件删除 + schema push_tokens 表删除 + protocol.md v1.2→v1.3（删 §4.4，端点 10→9，原 §4.5 顺延）+ 2 个 push 测试用例删除 + chunked 用例改道 sync/push + deploy.md 存量库 DROP 迁移；grep 全仓 push 域零残留；测试 65→63 全绿
+- 相关坑：无新增 ｜ 观察项：4 处"协议 v1.1 §4.5"版本钉定注释（历史引用如实，后续触碰 sync 域时可顺手改 §4.4）
+
 ### T-134 服务端完善落地（401 契约 v1.2 + 登录日志）
 - 执行智能体：Agent_20261210110000
 - 结果：✅ 按设计决策文档（F:\GoodyBox\docs\design\GoodyBox待加入设计.md）批 A1/B1 落地：401 文案统一"登录已失效，请重新登录"（ErrorMessages 六常量收敛全仓散落字面量，protocol.md v1.1→v1.2 增补 401 客户端语义契约）；login_logs 登录审计表 + 注册/登录/登出/改密/限速五处旁路埋点（REQUIRES_NEW 独立事务防回滚丢行）+ 90 天清扫挂既有调度；测试 57→65 全绿两轮

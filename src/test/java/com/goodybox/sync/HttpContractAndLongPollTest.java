@@ -73,28 +73,6 @@ class HttpContractAndLongPollTest extends AbstractApiTest {
     }
 
     @Test
-    void pushRegister_storesAndOverwrites() {
-        String t = register("alice", "d");
-        assertThat(api("POST", "/api/v1/push/register", t, Map.of("honorToken", "honor-1"))
-                .getBody()).isEqualTo(Map.of("ok", true));
-        api("POST", "/api/v1/push/register", t, Map.of("honorToken", "honor-2"));
-        assertThat(api("POST", "/api/v1/push/register", null, Map.of("honorToken", "x"))
-                .getStatusCode().value()).isEqualTo(401);
-        assertThat(api("POST", "/api/v1/push/register", t, Map.of("honorToken", ""))
-                .getStatusCode().value()).isEqualTo(400);
-    }
-
-    @Test
-    void pushRegister_tokenOver4096_400() {
-        // 协议 §4.4 上限边界：>4096 整条拒绝（400"honorToken 非法"），不截断落库
-        String t = register("bigtoken", "d");
-        ResponseEntity<Map> r = api("POST", "/api/v1/push/register", t,
-                Map.of("honorToken", "x".repeat(4097)));
-        assertThat(r.getStatusCode().value()).isEqualTo(400);
-        assertThat(r.getBody().get("error")).isEqualTo("honorToken 非法");
-    }
-
-    @Test
     void longPoll_wakesOnPush_timesOutQuietly() throws Exception {
         String[] c = {"", ""};
         register("alice", "desktop");

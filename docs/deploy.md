@@ -12,7 +12,7 @@ apt install -y openjdk-21-jre
 # 备选 Temurin：需先加 Adoptium APT 源——
 # wget -qO- https://packages.adoptium.net/artifactory/api/gpg/key/public | gpg --dearmor -o /etc/apt/trusted.gpg.d/adoptium.gpg && echo "deb https://packages.adoptium.net/artifactory/deb jammy main" > /etc/apt/sources.list.d/adoptium.list && apt update && apt install -y temurin-21-jre
 java -version                    # ≥ 21
-# 时区与用户一致（推送兜底扫描按服务器本地时区解释 date/time）
+# 时区与用户一致
 timedatectl set-timezone Asia/Shanghai
 # 安全组放行 443/tcp（对公网）；CVM ↔ TencentDB 内网互通（同 VPC/安全组）
 ```
@@ -20,7 +20,7 @@ timedatectl set-timezone Asia/Shanghai
 ## 2. 数据库（TencentDB MySQL）
 
 - 实例内为同步服务建独立库（表自动创建，`createDatabaseIfNotExist=true`）：
-  `goodybox_sync`（users / devices / sync_items / push_tokens 四表，见 `schema.sql`）。
+  `goodybox_sync`（users / devices / sync_items / login_logs 四表，见 `schema.sql`）。
 - 建专用账号并授权（勿复用高权限账号）：
   ```sql
   CREATE DATABASE IF NOT EXISTS goodybox_sync DEFAULT CHARSET utf8mb4;
@@ -36,6 +36,9 @@ timedatectl set-timezone Asia/Shanghai
   （与 schema.sql 同文，幂等可重复执行；全新部署走新 schema.sql 自动带表，无需此步。
   生产 sql init 每次启动执行 schema.sql 且全为 `IF NOT EXISTS`，重启服务即自动补建，手工执行仅为预建。
   登录日志保留 90 天为服务端常量，自动清扫，无新增环境变量。）
+- 存量库清理（推送 token 预留表下线，产品裁定移动端推送方案未立项、不留预留）：执行
+  `DROP TABLE IF EXISTS push_tokens;`
+  （幂等可重复执行；全新部署无此表，无需此步。）
 
 ## 3. 代码与 TLS
 
