@@ -31,6 +31,12 @@
 （无——占位）
 
 ## 踩坑记录
+### P-002 本地 H2 在线检查漏带 AUTO_SERVER 参数会杀掉 server 进程
+- 关联任务：T-135 ｜ 记录智能体：Agent_20261210110000
+- 现象：server 运行中用 H2 Shell 连 `data/sync-h2` 执行 DROP（连接串漏了 AUTO_SERVER=TRUE），随后 server 进程无异常栈、无优雅关闭日志地死亡（外部硬杀特征）。
+- 原因：application-local.yml 库 URL 带 AUTO_SERVER=TRUE（server 为持有方）；不带该参数的外部连接会以嵌入式方式接管文件锁，与持有方冲突致其被终止。
+- 解决：重启即恢复。教训：server 运行期间在线查库，连接串必须与 server 同参（含 `AUTO_SERVER=TRUE`）；执行 DROP 等写操作前先停 server 或确认参数齐全。
+
 ### P-001 TestRestTemplate 会替换自定义请求工厂
 - 关联任务：T-133 ｜ 记录智能体：Agent_20261210110000
 - 现象：自建 SSLContext 的 HttpComponents 工厂被 TestRestTemplate 静默替换回 JVM 默认信任库，自签证书握手必败。
