@@ -44,4 +44,14 @@ class ClosedRegistrationTest extends AbstractApiTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM devices", Integer.class)).isZero();
     }
+
+    @Test
+    void register_closedRegistration_recordsRegClosedRow() {
+        // 登录日志同步留痕：空白名单拒绝 → REG_CLOSED 行（设计 §3.1）
+        api("POST", "/api/v1/auth/register", null, Map.of(
+                "username", "alice", "password", "password123", "invite", "TEST-INVITE"));
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM login_logs WHERE username = 'alice' AND result = 'REG_CLOSED'",
+                Integer.class)).isEqualTo(1);
+    }
 }

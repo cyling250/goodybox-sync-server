@@ -55,6 +55,7 @@ public abstract class AbstractApiTest {
         jdbc.execute("DELETE FROM sync_items");
         jdbc.execute("DELETE FROM devices");
         jdbc.execute("DELETE FROM users");
+        jdbc.execute("DELETE FROM login_logs");
     }
 
     protected ResponseEntity<Map> api(String method, String path, String token, Object body) {

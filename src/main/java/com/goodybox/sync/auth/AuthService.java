@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.goodybox.sync.auth.dto.AuthResponse;
 import com.goodybox.sync.auth.dto.DeviceDto;
 import com.goodybox.sync.common.ApiException;
+import com.goodybox.sync.common.ErrorMessages;
 import com.goodybox.sync.config.AppProperties;
 import com.goodybox.sync.dal.dataobject.DeviceDO;
 import com.goodybox.sync.dal.dataobject.UserDO;
@@ -13,6 +14,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.List;
 
@@ -21,6 +24,7 @@ import java.util.List;
  * 注册（邀请码门槛，空=关闭注册 403）/登录（401 不区分用户名密码，防枚举）/
  * 登出（删当前设备记录）/改密（吊销其他会话 + 当前设备换发新 token）/
  * 设备列表与吊销（重复吊销/他人设备/不存在 → 404）。
+ * 注册/登录/登出/改密埋点写登录日志（LoginLogService，审计旁路不改变既有流程）。
  */
 @Service
 public class AuthService {
@@ -32,11 +36,22 @@ public class AuthService {
     private final UserMapper userMapper;
     private final DeviceMapper deviceMapper;
     private final AppProperties properties;
+    private final LoginLogService loginLogService;
 
-    public AuthService(UserMapper userMapper, DeviceMapper deviceMapper, AppProperties properties) {
+    public AuthService(UserMapper userMapper, DeviceMapper deviceMapper, AppProperties properties,
+                       LoginLogService loginLogService) {
         this.userMapper = userMapper;
         this.deviceMapper = deviceMapper;
         this.properties = properties;
+        this.loginLogService = loginLogService;
+    }
+
+    /** 审计埋点取当前请求 IP（remoteAddr；非 Web 上下文如定时调度返回空串） */
+    private static String currentIp() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+            return attrs.getRequest().getRemoteAddr();
+        }
+        return "";
     }
 
     /** token → 在册设备（哈希前像查询；吊销/登出后查无即 401） */
@@ -56,21 +71,26 @@ public class AuthService {
     @Transactional
     public AuthResponse register(String username, String password, String invite, String deviceName) {
         if (username == null || !USERNAME.matcher(username.trim()).matches()) {
+            loginLogService.record(username, currentIp(), LoginLogResult.BAD_REQUEST);
             throw ApiException.badRequest("用户名不合法（2-32 位字母数字_.-）");
         }
         String name = username.trim();
         if (password == null || password.length() < 6) {
+            loginLogService.record(name, currentIp(), LoginLogResult.BAD_REQUEST);
             throw ApiException.badRequest("密码至少 6 位");
         }
         List<String> invites = properties.inviteList();
         if (invites.isEmpty()) {
-            throw ApiException.forbidden("注册已关闭");
+            loginLogService.record(name, currentIp(), LoginLogResult.REG_CLOSED);
+            throw ApiException.forbidden(ErrorMessages.REG_CLOSED);
         }
         if (!invites.contains(invite == null ? "" : invite.trim())) {
-            throw ApiException.forbidden("邀请码错误");
+            loginLogService.record(name, currentIp(), LoginLogResult.INVITE_WRONG);
+            throw ApiException.forbidden(ErrorMessages.INVITE_WRONG);
         }
         if (userMapper.selectCount(Wrappers.<UserDO>lambdaQuery()
                 .eq(UserDO::getUsername, name)) > 0) {
+            loginLogService.record(name, currentIp(), LoginLogResult.BAD_REQUEST);
             throw ApiException.badRequest("用户名已存在");
         }
         long now = System.currentTimeMillis();
@@ -82,21 +102,28 @@ public class AuthService {
             userMapper.insert(user);
         } catch (org.springframework.dao.DuplicateKeyException e) {
             // 并发同名注册撞 uk_users_username（上方预检查只拦常规窗口）：落友好 400
+            loginLogService.record(name, currentIp(), LoginLogResult.BAD_REQUEST);
             throw ApiException.badRequest("用户名已存在");
         }
         AuthResponse issued = issueDevice(user.getId(), deviceName);
+        loginLogService.record(name, currentIp(), LoginLogResult.SUCCESS);
         log.info("user_registered userId={} username={}", user.getId(), name);
         return issued;
     }
 
     public AuthResponse login(String username, String password, String deviceName) {
         // 登录失败统一 401（不区分无此用户/密码错，防枚举）
+        String name = username == null ? "" : username.trim();
         UserDO user = userMapper.selectOne(Wrappers.<UserDO>lambdaQuery()
-                .eq(UserDO::getUsername, username == null ? "" : username.trim()));
+                .eq(UserDO::getUsername, name));
         if (user == null || !Credentials.verifyPassword(password, user.getPassHash())) {
+            // 日志如实记 username，响应仍统一 401，防枚举口径不变
+            loginLogService.record(name, currentIp(), LoginLogResult.WRONG_PASSWORD);
             throw ApiException.unauthorized("用户名或密码错误");
         }
-        return issueDevice(user.getId(), deviceName);
+        AuthResponse issued = issueDevice(user.getId(), deviceName);
+        loginLogService.record(name, currentIp(), LoginLogResult.SUCCESS);
+        return issued;
     }
 
     /** 登出 = 删除当前设备记录（token 随哈希消失即时失效） */
@@ -105,6 +132,10 @@ public class AuthService {
         deviceMapper.delete(Wrappers.<DeviceDO>lambdaQuery()
                 .eq(DeviceDO::getId, device.getId())
                 .eq(DeviceDO::getUserId, device.getUserId()));
+        // DeviceDO 无 username：经 userId 点查补全（查不到记空串）
+        UserDO user = userMapper.selectById(device.getUserId());
+        loginLogService.record(user == null ? "" : user.getUsername(),
+                currentIp(), LoginLogResult.LOGOUT);
     }
 
     /** 改密：吊销其他会话；当前设备换发新 token（旧 token 即刻失效） */
@@ -115,6 +146,8 @@ public class AuthService {
         }
         UserDO user = userMapper.selectById(device.getUserId());
         if (user == null || !Credentials.verifyPassword(oldPassword, user.getPassHash())) {
+            loginLogService.record(user == null ? "" : user.getUsername(),
+                    currentIp(), LoginLogResult.OLD_PASSWORD_WRONG);
             throw ApiException.forbidden("旧密码错误");
         }
         UserDO upd = new UserDO();
@@ -128,6 +161,7 @@ public class AuthService {
                 .ne(DeviceDO::getId, device.getId()));
         AuthResponse issued = issueDevice(user.getId(), device.getName());
         deviceMapper.deleteById(device.getId());
+        loginLogService.record(user.getUsername(), currentIp(), LoginLogResult.SUCCESS);
         return issued;
     }
 

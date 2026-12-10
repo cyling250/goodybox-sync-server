@@ -35,10 +35,11 @@ public class AuthInterceptor implements HandlerInterceptor {
         String token = m.find() ? m.group(1).trim() : "";
         DeviceDO device = token.isEmpty() ? null : authService.findDeviceByToken(token);
         if (device == null) {
+            // 401 不区分缺失/伪造/吊销（协议 §1：客户端收到即视为登录失效），文案走常量
             response.setStatus(401);
             response.setContentType("application/json;charset=UTF-8");
             response.getWriter().write(
-                    objectMapper.writeValueAsString(java.util.Map.of("error", "未认证或 token 失效")));
+                    objectMapper.writeValueAsString(java.util.Map.of("error", ErrorMessages.AUTH_EXPIRED)));
             return false;
         }
         request.setAttribute("device", device);

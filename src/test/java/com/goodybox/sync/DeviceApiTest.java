@@ -27,7 +27,11 @@ class DeviceApiTest extends AbstractApiTest {
     @Test
     void devices_requiresAuth() {
         assertThat(api("GET", "/api/v1/devices", null, null).getStatusCode().value()).isEqualTo(401);
-        assertThat(api("GET", "/api/v1/devices", "deadbeef", null).getStatusCode().value()).isEqualTo(401);
+        // 伪造 token 契约：401 且 body 精确等于统一文案（协议 §1，客户端弹窗匹配依赖）
+        ResponseEntity<Map> forged =
+                api("GET", "/api/v1/devices", "deadbeef", null);
+        assertThat(forged.getStatusCode().value()).isEqualTo(401);
+        assertThat(forged.getBody()).isEqualTo(Map.of("error", "登录已失效，请重新登录"));
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.goodybox.sync.sync;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.goodybox.sync.auth.LoginLogService;
 import com.goodybox.sync.common.ApiException;
 import com.goodybox.sync.config.AppProperties;
 import com.goodybox.sync.dal.dataobject.SyncItemDO;
@@ -57,15 +58,17 @@ public class SyncService {
 
     private final SyncItemMapper itemMapper;
     private final AppProperties properties;
+    private final LoginLogService loginLogService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /** 长轮询挂单：userId → 等待中的 DeferredResult（账号级唤醒） */
     private final Map<Long, CopyOnWriteArrayList<DeferredResult<WaitResponse>>> waiters =
             new ConcurrentHashMap<>();
 
-    public SyncService(SyncItemMapper itemMapper, AppProperties properties) {
+    public SyncService(SyncItemMapper itemMapper, AppProperties properties, LoginLogService loginLogService) {
         this.itemMapper = itemMapper;
         this.properties = properties;
+        this.loginLogService = loginLogService;
     }
 
     // ---- 校验与规范化（协议 §3）----
@@ -267,11 +270,13 @@ public class SyncService {
     @EventListener(ApplicationReadyEvent.class)
     public void onStartup() {
         sweepAll();
+        loginLogService.sweepLoginLogs(); // 登录日志 90 天清扫与墓碑同拍（旁路，失败仅告警）
     }
 
     @Scheduled(fixedDelay = 60 * 60 * 1000L)
     public void scheduledSweep() {
         sweepAll();
+        loginLogService.sweepLoginLogs(); // 登录日志 90 天清扫与墓碑同拍（旁路，失败仅告警）
     }
 
     private void sweepAll() {

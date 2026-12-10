@@ -11,7 +11,7 @@ dal(DO/Mapper) → dto，仅取分层约定，不引入其登录/租户/Redis �
 - **状态**：M1 本地完成（2026-12-09）——SpringBoot 集成测试 **34/34 全绿**（H2 MODE=MySQL）
   + 腾讯云 MySQL 连通实证；对外协议 wire 格式与 Node 版完全一致（桌面/移动端零改动）
 - **需求真源**：桌面仓 `desktop/requirements/20261209-todo-cloud-sync-prd.md` §5/§8
-- **协议真源**：[docs/protocol.md](docs/protocol.md)（v1.1：/sync/wait + 首同步以服务端为准）
+- **协议真源**：[docs/protocol.md](docs/protocol.md)（v1.2：401 文案契约统一；v1.1：/sync/wait + 首同步以服务端为准）
 - **分支口径**：master；Node 版实现留档于历史提交（协议语义参照）
 
 ## 构建与测试（本机 JDK 21 + Maven）

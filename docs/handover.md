@@ -1,15 +1,20 @@
 # 项目交接文档（goodybox-sync-server）
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（暂无）。
-> 最后更新：2026-12-10 13:10 · Agent_20261210110000
+> 最后更新：2026-12-10 17:3x · Agent_20261210110000
 
 ## 项目快照
 - GoodyBox 待办云同步服务端：Java 21 + Spring Boot 3.3.4 + MyBatis-Plus 3.5.7，yudao-mini 分层（controller/service/dal/dto）；存储生产腾讯云 MySQL、本地/测试 H2 MODE=MySQL。
-- 业务域：auth（注册/登录/设备/改密，scrypt + token SHA-256 哈希查库）+ sync（pull/push LWW、长轮询 /sync/wait、墓碑 90 天清扫）+ push token 注册。协议唯一契约：docs/protocol.md v1.1。
+- 业务域：auth（注册/登录/设备/改密，scrypt + token SHA-256 哈希查库）+ sync（pull/push LWW、长轮询 /sync/wait、墓碑 90 天清扫）+ push token 注册 + 登录审计（login_logs 表，四端点+限速埋点，REQUIRES_NEW 独立事务，90 天清扫）。协议唯一契约：docs/protocol.md v1.2（401=登录已失效，请重新登录——客户端收到即终止同步会话并要求重登；登录失败同走 401 文案独立防枚举）。
 - 部署：systemd 单机（docs/deploy.md），TLS 可选直出（GOODYBOX_SYNC_TLS_ENABLED/CERT/KEY，缺省明文）；外部依赖仅 MySQL——Redis/Nacos/主从均经裁决不加（详见 docs/optimization/ledger.md 基线节）。
-- 常用命令：`mvn test`（57 用例 + jacoco 报告 target/site/jacoco/）；JDK 21 切换前缀 `JAVA_HOME="D:\JAVA\jdk21" PATH="/d/JAVA/jdk21/bin:$PATH"`；依赖已缓存，下载走代理 http://127.0.0.1:17890。
+- 常用命令：`mvn test`（65 用例 + jacoco 报告 target/site/jacoco/）；JDK 21 切换前缀 `JAVA_HOME="D:\JAVA\jdk21" PATH="/d/JAVA/jdk21/bin:$PATH"`；依赖已缓存，下载走代理 http://127.0.0.1:17890。
 - 红线：不改 protocol.md wire 语义；生产凭据只走环境变量不入仓；jacoco 未设 check 门槛（勿擅自加）。
 
 ## 历史任务
+### T-134 服务端完善落地（401 契约 v1.2 + 登录日志）
+- 执行智能体：Agent_20261210110000
+- 结果：✅ 按设计决策文档（F:\GoodyBox\docs\design\GoodyBox待加入设计.md）批 A1/B1 落地：401 文案统一"登录已失效，请重新登录"（ErrorMessages 六常量收敛全仓散落字面量，protocol.md v1.1→v1.2 增补 401 客户端语义契约）；login_logs 登录审计表 + 注册/登录/登出/改密/限速五处旁路埋点（REQUIRES_NEW 独立事务防回滚丢行）+ 90 天清扫挂既有调度；测试 57→65 全绿两轮
+- 相关坑：无新增 ｜ 设计依据：F:\GoodyBox\docs\design\GoodyBox待加入设计.md（yudao 学习产物的 GoodyBox 采纳决策，含五项点名设计与取舍清单）
+
 ### T-133 服务端全面优化（/optimize：外部服务裁决+组件核查+7 批修复）
 - 执行智能体：Agent_20261210110000
 - 结果：✅ 7 批全部验收通过零回滚；测试 34→57 全绿；TLS 接线补全（P1）、rev 并发取号修复（P1）、长轮询竞态/限速清理/chunked 413（P2）、actuator+jacoco（行覆盖基线 95.2%，branch 81.5%）；Redis/Nacos/主从裁决不加。

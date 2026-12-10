@@ -36,8 +36,7 @@ public class BodyLimitFilter implements Filter {
 
     public static final long MAX_BYTES = 1024L * 1024L;
 
-    private static final String LIMIT_MSG = "请求体超限（上限 1MB）";
-    private static final String LIMIT_JSON = "{\"error\":\"" + LIMIT_MSG + "\"}";
+    private static final String LIMIT_JSON = "{\"error\":\"" + ErrorMessages.BODY_TOO_LARGE + "\"}";
 
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)

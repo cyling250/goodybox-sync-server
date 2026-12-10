@@ -31,6 +31,11 @@ timedatectl set-timezone Asia/Shanghai
 - 存量库升级（rev 唯一约束兜底取号竞态）：执行
   `ALTER TABLE sync_items DROP INDEX idx_items_rev, ADD CONSTRAINT uk_items_rev UNIQUE (user_id, rev);`
   （全新部署走新 schema.sql 自动带唯一约束，无需此步。）
+- 存量库升级（登录审计表）：执行
+  `CREATE TABLE IF NOT EXISTS login_logs (id BIGINT NOT NULL AUTO_INCREMENT, username VARCHAR(32) NOT NULL DEFAULT '', ip VARCHAR(45) NOT NULL DEFAULT '', result VARCHAR(32) NOT NULL, created_at BIGINT NOT NULL, PRIMARY KEY (id), INDEX idx_loginlog_user (username, created_at), INDEX idx_loginlog_time (created_at));`
+  （与 schema.sql 同文，幂等可重复执行；全新部署走新 schema.sql 自动带表，无需此步。
+  生产 sql init 每次启动执行 schema.sql 且全为 `IF NOT EXISTS`，重启服务即自动补建，手工执行仅为预建。
+  登录日志保留 90 天为服务端常量，自动清扫，无新增环境变量。）
 
 ## 3. 代码与 TLS
 

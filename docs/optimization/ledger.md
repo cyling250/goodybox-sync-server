@@ -33,7 +33,8 @@
 
 ## 待续入口
 
-- **成果提交**：全部改动未提交（基线 5127e40，工作区约 17 个文件），待用户确认后提交
+- **T-134 已完成（2026-12-10 下午）**：按 F:\GoodyBox\docs\design\GoodyBox待加入设计.md 落地批 A1/B1（401 契约 v1.2 + 登录日志），测试 65/65；桌面端批 A2/B2 由桌面仓 T-134 承载
+- **设计文档遗留批 C/观察项**：改密失败 401 不收口（桌面端既有行为，观察项待用户裁决）；同 IP 连续登录失败叠加限速（可选增强，未排期）
 - **下次 `/optimize 测试` 续接**：branch 覆盖 81.5% 是主空间——为 jacoco 设 check 门槛（common/* 与 sync/SyncService branch ≥85%）并补弱覆盖模块；行覆盖 95.2% 已达标
-- **用户侧待办**：生产 443 若此前按旧手册部署（明文 HTTP），按新 deploy.md 设 TLS 三变量重新部署；存量库执行批 2 迁移 SQL（uk_items_rev）
+- **用户侧待办**：生产 443 若此前按旧手册部署（明文 HTTP），按新 deploy.md 设 TLS 三变量重新部署；存量库执行迁移 SQL（uk_items_rev + login_logs 建表）
 - 未立项观察项：application-local.yml 的 GOODYBOX_SYNC_LOG_DIR 占位符未入 deploy.md（本地 profile 开发用，影响低）

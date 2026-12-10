@@ -71,6 +71,6 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> onOther(Exception e) {
         log.error("handler_error: {}", e.toString(), e);
-        return ResponseEntity.internalServerError().body(Map.of("error", "内部错误"));
+        return ResponseEntity.internalServerError().body(Map.of("error", ErrorMessages.INTERNAL));
     }
 }
