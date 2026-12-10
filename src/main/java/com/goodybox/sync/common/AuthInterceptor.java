@@ -15,20 +15,23 @@ import org.springframework.web.servlet.HandlerInterceptor;
 @Component
 public class AuthInterceptor implements HandlerInterceptor {
 
-    private final AuthService authService;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    // Bearer 头解析（大小写不敏感），静态编译一次复用
+    private static final java.util.regex.Pattern BEARER =
+            java.util.regex.Pattern.compile("^Bearer\\s+(.+)$", java.util.regex.Pattern.CASE_INSENSITIVE);
 
-    public AuthInterceptor(AuthService authService) {
+    private final AuthService authService;
+    private final ObjectMapper objectMapper;
+
+    public AuthInterceptor(AuthService authService, ObjectMapper objectMapper) {
         this.authService = authService;
+        this.objectMapper = objectMapper;
     }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response,
                              Object handler) throws Exception {
         String header = request.getHeader("Authorization");
-        java.util.regex.Matcher m =
-                java.util.regex.Pattern.compile("^Bearer\\s+(.+)$", java.util.regex.Pattern.CASE_INSENSITIVE)
-                        .matcher(header == null ? "" : header);
+        java.util.regex.Matcher m = BEARER.matcher(header == null ? "" : header);
         String token = m.find() ? m.group(1).trim() : "";
         DeviceDO device = token.isEmpty() ? null : authService.findDeviceByToken(token);
         if (device == null) {

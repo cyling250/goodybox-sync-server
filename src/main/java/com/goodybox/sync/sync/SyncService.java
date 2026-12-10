@@ -17,6 +17,8 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.context.request.async.DeferredResult;
 
 import java.time.LocalDate;
@@ -37,7 +39,7 @@ import java.util.regex.Pattern;
  *  * push 按 uuid upsert：仅当 updated_at 新于现存才应用，逐条回 applied；
  *    updated_at 晚于服务器 5 分钟以上按服务器时间收编（防时钟跑偏压制对端）；
  *  * 墓碑保留 tombstoneKeepDays 天，启动 + 每小时物理清扫；
- *  * 长轮询 /sync/wait：按账号挂 DeferredResult，push 落库即唤醒（返回当前
+ *  * 长轮询 /sync/wait：按账号挂 DeferredResult，push 提交后唤醒（返回当前
  *    游标），客户端自行决定是否拉取——数据面始终走幂等 pull。
  */
 @Service
@@ -195,8 +197,21 @@ public class SyncService {
             applied.add(applyOne(userId, item));
         }
         Long cursor = itemMapper.maxRev(userId);
-        wakeWaiters(userId, cursor == null ? 0 : cursor);
-        return new PushResponse(applied, cursor == null ? 0 : cursor);
+        long wakeCursor = cursor == null ? 0 : cursor;
+        // 提交后唤醒：事务内唤醒早于 commit，对端被唤醒即拉可能读到旧数据（假空轮）；
+        // afterCommit 保证唤醒即拉必有数据
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    wakeWaiters(userId, wakeCursor);
+                }
+            });
+        } else {
+            // 防御分支：无事务同步激活时直接同步唤醒（语义退回旧路径，不影响正确性）
+            wakeWaiters(userId, wakeCursor);
+        }
+        return new PushResponse(applied, wakeCursor);
     }
 
     /** 单条 upsert（LWW）：仅当 updated_at 新于现存才应用（事务内占号进 rev 序列） */
@@ -299,7 +314,11 @@ public class SyncService {
         return result;
     }
 
-    /** push 落库后按账号唤醒全部挂单 */
+    /**
+     * push 事务提交后按账号唤醒挂单：逐个唤醒成功才从列表摘除（不整体清空）——
+     * 遍历开始后新挂入的 waiter 留在列表，等下次 push 或超时兜底，不会丢；
+     * 已定型（超时/完成回调先到）的 waiter 跳过，唤醒循环永不向调用线程抛异常。
+     */
     private void wakeWaiters(Long userId, long cursor) {
         CopyOnWriteArrayList<DeferredResult<WaitResponse>> list = waiters.get(userId);
         if (list == null || list.isEmpty()) {
@@ -307,10 +326,15 @@ public class SyncService {
         }
         WaitResponse body = new WaitResponse(cursor);
         for (DeferredResult<WaitResponse> w : list) {
-            if (!w.hasResult()) {
+            if (w.hasResult()) {
+                continue;
+            }
+            try {
                 w.setResult(body);
+                list.remove(w); // 唤醒成功才摘除；晚于遍历快照挂入的不受影响
+            } catch (IllegalStateException e) {
+                // 超时/完成回调竞态，已定型则跳过（摘单由 onCompletion 回调负责）
             }
         }
-        list.clear();
     }
 }

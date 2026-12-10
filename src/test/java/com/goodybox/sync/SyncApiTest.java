@@ -1,6 +1,7 @@
 package com.goodybox.sync;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 
 import java.util.HashMap;
@@ -14,6 +15,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 时钟收编、墓碑、多用户隔离、参数校验、双客户端对拍。
  */
 class SyncApiTest extends AbstractApiTest {
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private String[] twoClients(String user) {
         register(user, "desktop");
@@ -175,6 +179,50 @@ class SyncApiTest extends AbstractApiTest {
         List<Map<String, Object>> p = (List<Map<String, Object>>) pull(t, 0).getBody().get("changes");
         assertThat(p.get(0).get("deleted")).isEqualTo(true);
         // 清扫：SweepSyncItems 用 keepDays=0 清不掉当前时刻（cutoff=now，< 严格小于），
-        // 用 Service 直测在 SyncServiceTombstoneTest；此处仅验下发语义
+        // 用 Service 直测在 TombstoneSweepTest；此处仅验下发语义
+    }
+
+    @Test
+    void pull_malformedData_fallsBackToDefaultFields() {
+        String t = register("alice", "d");
+        assertThat(push(t, List.of(todoItem("badjson01", null))).getStatusCode().value()).isEqualTo(200);
+        // 直改库把 data 破坏成非法 JSON，固化 toDto 兜底分支：不 500，载荷字段按 DTO 默认值下发
+        Long userId = jdbc.queryForObject("SELECT id FROM users WHERE username = 'alice'", Long.class);
+        jdbc.update("UPDATE sync_items SET data = ? WHERE user_id = ? AND uuid = ?",
+                "not-json{{", userId, "badjson01");
+        ResponseEntity<Map> r = pull(t, 0);
+        assertThat(r.getStatusCode().value()).isEqualTo(200);
+        List<Map<String, Object>> changes = (List<Map<String, Object>>) r.getBody().get("changes");
+        assertThat(changes).hasSize(1);
+        Map<String, Object> it = changes.get(0);
+        // 非载荷字段照常下发（解析失败只影响 data 内的载荷）
+        assertThat(it.get("uuid")).isEqualTo("badjson01");
+        assertThat(it.get("type")).isEqualTo("todo");
+        assertThat(it.get("date")).isEqualTo("2026-12-09");
+        assertThat(((Number) it.get("rev")).longValue()).isPositive();
+        // 载荷字段 = SyncItemDto 默认形态：空串 / false / -1
+        assertThat(it.get("text")).isEqualTo("");
+        assertThat(it.get("title")).isEqualTo("");
+        assertThat(it.get("desc")).isEqualTo("");
+        assertThat(it.get("time")).isEqualTo("");
+        assertThat(it.get("done")).isEqualTo(false);
+        assertThat(it.get("remindMinutes")).isEqualTo(-1);
+    }
+
+    @Test
+    void push_unknownFieldIgnored_notStoredNotEchoed() {
+        String t = register("alice", "d");
+        // 协议 §7 未知字段忽略：夹带协议外字段不报错、不落库、不回显
+        ResponseEntity<Map> r = push(t, List.of(todoItem("extra00001", Map.of("hackerField", 123))));
+        assertThat(r.getStatusCode().value()).isEqualTo(200);
+        assertThat(r.getBody().get("applied")).isEqualTo(List.of(true));
+        Long userId = jdbc.queryForObject("SELECT id FROM users WHERE username = 'alice'", Long.class);
+        String data = jdbc.queryForObject(
+                "SELECT data FROM sync_items WHERE user_id = ? AND uuid = ?", String.class, userId, "extra00001");
+        assertThat(data).doesNotContain("hackerField");
+        List<Map<String, Object>> changes = (List<Map<String, Object>>) pull(t, 0).getBody().get("changes");
+        assertThat(changes).hasSize(1);
+        assertThat(changes.get(0)).doesNotContainKey("hackerField");
+        assertThat(changes.get(0).get("text")).isEqualTo("t-extra00001"); // 已知字段不受影响
     }
 }

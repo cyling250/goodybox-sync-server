@@ -1,0 +1,42 @@
+# 项目交接文档（goodybox-sync-server）
+> 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（暂无）。
+> 最后更新：2026-12-10 13:10 · Agent_20261210110000
+
+## 项目快照
+- GoodyBox 待办云同步服务端：Java 21 + Spring Boot 3.3.4 + MyBatis-Plus 3.5.7，yudao-mini 分层（controller/service/dal/dto）；存储生产腾讯云 MySQL、本地/测试 H2 MODE=MySQL。
+- 业务域：auth（注册/登录/设备/改密，scrypt + token SHA-256 哈希查库）+ sync（pull/push LWW、长轮询 /sync/wait、墓碑 90 天清扫）+ push token 注册。协议唯一契约：docs/protocol.md v1.1。
+- 部署：systemd 单机（docs/deploy.md），TLS 可选直出（GOODYBOX_SYNC_TLS_ENABLED/CERT/KEY，缺省明文）；外部依赖仅 MySQL——Redis/Nacos/主从均经裁决不加（详见 docs/optimization/ledger.md 基线节）。
+- 常用命令：`mvn test`（57 用例 + jacoco 报告 target/site/jacoco/）；JDK 21 切换前缀 `JAVA_HOME="D:\JAVA\jdk21" PATH="/d/JAVA/jdk21/bin:$PATH"`；依赖已缓存，下载走代理 http://127.0.0.1:17890。
+- 红线：不改 protocol.md wire 语义；生产凭据只走环境变量不入仓；jacoco 未设 check 门槛（勿擅自加）。
+
+## 历史任务
+### T-133 服务端全面优化（/optimize：外部服务裁决+组件核查+7 批修复）
+- 执行智能体：Agent_20261210110000
+- 结果：✅ 7 批全部验收通过零回滚；测试 34→57 全绿；TLS 接线补全（P1）、rev 并发取号修复（P1）、长轮询竞态/限速清理/chunked 413（P2）、actuator+jacoco（行覆盖基线 95.2%，branch 81.5%）；Redis/Nacos/主从裁决不加。
+- 相关坑：P-001、P-002、P-003 ｜ 细档：[docs/optimization/ledger.md](optimization/ledger.md)（批次明细/验收证据/否决项）
+- 更早任务：T-131/T-132 见 git log（5127e40、bcb9cb8），无 handover 条目。
+
+## 当前任务
+（无——占位）
+
+## 踩坑记录
+### P-001 TestRestTemplate 会替换自定义请求工厂
+- 关联任务：T-133 ｜ 记录智能体：Agent_20261210110000
+- 现象：自建 SSLContext 的 HttpComponents 工厂被 TestRestTemplate 静默替换回 JVM 默认信任库，自签证书握手必败。
+- 原因：TestRestTemplate(RestTemplateBuilder) 构造器对 HttpComponentsClientHttpRequestFactory 类型恒强制换默认实例。
+- 解决：用非 HttpComponents 类型的透传包装工厂（见 TlsApiTest 注释）。教训：TestRestTemplate 定制信任链必须隔掉工厂替换路径。
+
+### P-002 MyBatis 一级缓存吃掉同事务锁定读
+- 关联任务：T-133 ｜ 记录智能体：Agent_20261210110000
+- 现象：两段式 FOR UPDATE 取号第二发命中会话本地缓存返回旧顶行，并发 push 仍撞号。
+- 原因：MyBatis 默认一级缓存对同事务同语句命中，锁定读退化为旧快照；H2 另拒绝聚合+FOR UPDATE。
+- 解决：lockTopRev 加 `@Options(useCache=false, flushCache=TRUE)` 强制穿透（SyncItemMapper）。教训：事务内"先锁后读"必须穿透一级缓存，MySQL 生产同样必要。
+
+### P-003 Filter 流内抛异常会被 Jackson 包装改码
+- 关联任务：T-133 ｜ 记录智能体：Agent_20261210110000
+- 现象：计数流超限抛 413 异常，@RequestBody 侧被包成 HttpMessageNotReadableException 落 400。
+- 原因：Spring 6.1 将 body 读取的 RuntimeException 也统一包装，@RestControllerAdvice 拿不到原始码。
+- 解决：计数前置到 Filter 层就地完成，超限直接写 413，异常不过 Jackson（BodyLimitFilter）。教训：状态码契约敏感的体校验必须在 Filter 层闭环。
+
+## 修改台账
+- 2026-12-10 13:10 Agent_20261210110000 ｜ 全板块 ｜ 初建 ｜ T-133 条目 + P-001~003 + 快照

@@ -61,6 +61,13 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(405).body(Map.of("error", "方法不支持"));
     }
 
+    /** 唯一约束兜底：取号竞态残余/并发注册撞唯一键，落协议 400 错误契约而非 500 */
+    @ExceptionHandler(org.springframework.dao.DuplicateKeyException.class)
+    public ResponseEntity<Map<String, String>> onDuplicateKey(
+            org.springframework.dao.DuplicateKeyException e) {
+        return ResponseEntity.badRequest().body(Map.of("error", "数据冲突，请重试"));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> onOther(Exception e) {
         log.error("handler_error: {}", e.toString(), e);

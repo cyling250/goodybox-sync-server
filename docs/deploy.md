@@ -7,8 +7,10 @@
 ## 1. 准备
 
 ```bash
-# Java 21（Temurin/系统源均可）
-apt install -y temurin-21-jre   # 或 openjdk-21-jre
+# Java 21（openjdk-21-jre 走 Ubuntu 22.04 默认源；temurin-21-jre 默认源无此包名）
+apt install -y openjdk-21-jre
+# 备选 Temurin：需先加 Adoptium APT 源——
+# wget -qO- https://packages.adoptium.net/artifactory/api/gpg/key/public | gpg --dearmor -o /etc/apt/trusted.gpg.d/adoptium.gpg && echo "deb https://packages.adoptium.net/artifactory/deb jammy main" > /etc/apt/sources.list.d/adoptium.list && apt update && apt install -y temurin-21-jre
 java -version                    # ≥ 21
 # 时区与用户一致（推送兜底扫描按服务器本地时区解释 date/time）
 timedatectl set-timezone Asia/Shanghai
@@ -26,6 +28,9 @@ timedatectl set-timezone Asia/Shanghai
   GRANT ALL PRIVILEGES ON goodybox_sync.* TO 'goodybox'@'%';
   ```
 - 备份策略走 TencentDB 控制台的自动备份（无需服务端另做快照）。
+- 存量库升级（rev 唯一约束兜底取号竞态）：执行
+  `ALTER TABLE sync_items DROP INDEX idx_items_rev, ADD CONSTRAINT uk_items_rev UNIQUE (user_id, rev);`
+  （全新部署走新 schema.sql 自动带唯一约束，无需此步。）
 
 ## 3. 代码与 TLS
 
@@ -50,8 +55,16 @@ After=network.target
 WorkingDirectory=/opt/goodybox-sync
 Environment=GOODYBOX_SYNC_PORT=443
 Environment=GOODYBOX_SYNC_INVITE=<邀请码>
+# TLS 开关：true 时按 CERT/KEY 以 https 直出；缺省 false 明文 HTTP
+Environment=GOODYBOX_SYNC_TLS_ENABLED=true
 Environment=GOODYBOX_SYNC_TLS_CERT=/opt/goodybox-sync/certs/server.crt
 Environment=GOODYBOX_SYNC_TLS_KEY=/opt/goodybox-sync/certs/server.key
+# 墓碑保留天数（到期物理清除；缺省 90）
+Environment=GOODYBOX_SYNC_TOMBSTONE_KEEP_DAYS=90
+# /auth/* 限速：每 IP 每分钟（缺省 10）
+Environment=GOODYBOX_SYNC_AUTH_RATE_LIMIT=10
+# 长轮询挂起时长毫秒（缺省 25000）
+Environment=GOODYBOX_SYNC_LONG_POLL_TIMEOUT_MS=25000
 Environment=SPRING_PROFILES_ACTIVE=prod
 Environment=GOODYBOX_SYNC_MYSQL_HOST=<TencentDB 内网地址>
 Environment=GOODYBOX_SYNC_MYSQL_PORT=3306
@@ -70,6 +83,9 @@ WantedBy=multi-user.target
 systemctl daemon-reload && systemctl enable --now goodybox-sync
 curl -k https://127.0.0.1/api/v1/health   # {"ok":true}
 ```
+
+健康判据：`GET /actuator/health`（actuator，含 DB 连通探针；只暴露 health 端点）
+返回 `{"status":"UP"}`，systemd/巡检可用其替代静态 `/api/v1/health`。
 
 ## 5. 备份与恢复
 

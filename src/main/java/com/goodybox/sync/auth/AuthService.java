@@ -78,7 +78,12 @@ public class AuthService {
         user.setUsername(name);
         user.setPassHash(Credentials.hashPassword(password));
         user.setCreatedAt(now);
-        userMapper.insert(user);
+        try {
+            userMapper.insert(user);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // 并发同名注册撞 uk_users_username（上方预检查只拦常规窗口）：落友好 400
+            throw ApiException.badRequest("用户名已存在");
+        }
         AuthResponse issued = issueDevice(user.getId(), deviceName);
         log.info("user_registered userId={} username={}", user.getId(), name);
         return issued;

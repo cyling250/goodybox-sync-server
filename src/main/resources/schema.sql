@@ -4,7 +4,7 @@
 -- ------------------------------------------------------------
 -- users        账号（一期实际单用户，表结构按多用户设计）
 -- devices      登录设备与 token（只存哈希；revoked=吊销）
--- sync_items   同步条目主表：rev 全账号单调递增（pull 游标依据）
+-- sync_items   同步条目主表：rev 全账号单调递增（pull 游标依据，唯一约束兜底取号竞态）
 -- push_tokens  荣耀推送 token 注册表（M4 消费）
 -- ============================================================
 
@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS sync_items (
   updated_at BIGINT       NOT NULL,
   rev        BIGINT       NOT NULL,
   PRIMARY KEY (user_id, uuid),
-  INDEX idx_items_rev (user_id, rev)
+  CONSTRAINT uk_items_rev UNIQUE (user_id, rev)
 );
 
 CREATE TABLE IF NOT EXISTS push_tokens (

@@ -45,7 +45,14 @@ public class PushController {
                 .eq(PushTokenDO::getUserId, device.getUserId())
                 .eq(PushTokenDO::getDeviceId, device.getId()));
         if (existing == null) {
-            pushTokenMapper.insert(row);
+            try {
+                pushTokenMapper.insert(row);
+            } catch (org.springframework.dao.DuplicateKeyException e) {
+                // 并发同设备重复注册撞 PK (user_id,device_id)：幂等化，冲突即改走 update
+                pushTokenMapper.update(row, Wrappers.<PushTokenDO>lambdaUpdate()
+                        .eq(PushTokenDO::getUserId, device.getUserId())
+                        .eq(PushTokenDO::getDeviceId, device.getId()));
+            }
         } else {
             pushTokenMapper.update(row, Wrappers.<PushTokenDO>lambdaUpdate()
                     .eq(PushTokenDO::getUserId, device.getUserId())

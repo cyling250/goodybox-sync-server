@@ -40,12 +40,12 @@ class AuthApiTest extends AbstractApiTest {
 
     @Test
     void register_closedRegistration_403() {
-        // 关闭注册：需要空邀请码配置——独立 profile 复用成本高，直接校验
-        // inviteList 语义在 RateLimiter 同包的单元形态已覆盖；此处验证坏邀请码
-        // 与关闭态同走 403 的契约面（空 invites 场景由 unit 形态保证）
+        // 注意：本用例走的是"邀请码错误"路径（缺 invite → 403"邀请码错误"），
+        // 不是空白名单的"注册已关闭"路径——后者由 ClosedRegistrationTest
+        // （properties 置空 app.invites 的独立上下文）覆盖
         ResponseEntity<Map> r = api("POST", "/api/v1/auth/register", null, Map.of(
                 "username", "alice", "password", "password123"));
-        assertThat(r.getStatusCode().value()).isEqualTo(403); // 缺邀请码 = 未过门槛
+        assertThat(r.getStatusCode().value()).isEqualTo(403); // 缺 invite = 未过邀请码门槛（邀请码错误路径）
     }
 
     @Test
@@ -58,6 +58,40 @@ class AuthApiTest extends AbstractApiTest {
             ResponseEntity<Map> r = api("POST", "/api/v1/auth/register", null, body);
             Assertions.assertEquals(400, r.getStatusCode().value(), "body=" + body);
         }
+    }
+
+    @Test
+    void register_deviceNameOver64Truncated_blankOrMissingFallsBackToDefault() {
+        // >64 字符：注册成功但设备名截断到 64（issueDevice 按字符串长度 substring）
+        ResponseEntity<Map> longReg = api("POST", "/api/v1/auth/register", null, Map.of(
+                "username", "alice", "password", "password123", "invite", "TEST-INVITE",
+                "deviceName", "x".repeat(80)));
+        assertThat(longReg.getStatusCode().value()).isEqualTo(200);
+        String longToken = (String) longReg.getBody().get("token");
+        java.util.List<?> longDevices = (java.util.List<?>) api("GET", "/api/v1/devices", longToken, null)
+                .getBody().get("devices");
+        assertThat(((Map<?, ?>) longDevices.get(0)).get("name")).isEqualTo("x".repeat(64));
+
+        // 纯空白名 → 默认"未命名设备"（issueDevice：trim 后为空落默认名）
+        ResponseEntity<Map> blankReg = api("POST", "/api/v1/auth/register", null, Map.of(
+                "username", "bob", "password", "password123", "invite", "TEST-INVITE", "deviceName", "   "));
+        assertThat(blankReg.getStatusCode().value()).isEqualTo(200);
+        String blankToken = (String) blankReg.getBody().get("token");
+        java.util.List<?> blankDevices = (java.util.List<?>) api("GET", "/api/v1/devices", blankToken, null)
+                .getBody().get("devices");
+        assertThat(((Map<?, ?>) blankDevices.get(0)).get("name")).isEqualTo("未命名设备");
+
+        // 缺 deviceName 字段 → DTO 默认空串，同样落"未命名设备"
+        Map<String, Object> noName = new java.util.HashMap<>();
+        noName.put("username", "carol");
+        noName.put("password", "password123");
+        noName.put("invite", "TEST-INVITE");
+        ResponseEntity<Map> noNameReg = api("POST", "/api/v1/auth/register", null, noName);
+        assertThat(noNameReg.getStatusCode().value()).isEqualTo(200);
+        String noNameToken = (String) noNameReg.getBody().get("token");
+        java.util.List<?> noNameDevices = (java.util.List<?>) api("GET", "/api/v1/devices", noNameToken, null)
+                .getBody().get("devices");
+        assertThat(((Map<?, ?>) noNameDevices.get(0)).get("name")).isEqualTo("未命名设备");
     }
 
     @Test

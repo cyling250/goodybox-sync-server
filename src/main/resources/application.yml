@@ -4,6 +4,12 @@
 # ============================================================
 server:
   port: ${GOODYBOX_SYNC_PORT:8080}
+  # TLS 直出（Boot 3.3 原生支持 PEM 证书/私钥直配）。默认关闭：不设 GOODYBOX_SYNC_TLS_ENABLED
+  # 即明文 HTTP，行为与改动前一致；true 且 CERT/KEY 两路径齐备时以 https 直出（见 docs/deploy.md §4）
+  ssl:
+    enabled: ${GOODYBOX_SYNC_TLS_ENABLED:false}
+    certificate: ${GOODYBOX_SYNC_TLS_CERT:}
+    certificate-private-key: ${GOODYBOX_SYNC_TLS_KEY:}
   # 写体上限（协议 §1：413）——Tomcat 层收口 + Filter 双保险
   tomcat:
     # 413 拒收后允许吞掉的残余请求体上限（超过则断连；2MB 覆盖正常拒绝场景）
@@ -18,8 +24,6 @@ spring:
   web:
     resources:
       add-mappings: false
-  mvc:
-    throw-exception-if-no-handler-found: true
 
 mybatis-plus:
   configuration:
@@ -27,12 +31,22 @@ mybatis-plus:
   global-config:
     banner: false
 
+# actuator 只暴露 health 一个端点（真实健康判据，含 DB 探针；详情不外泄）
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
 app:
   # 邀请码白名单（逗号分隔；空 = 注册关闭）
   invites: ${GOODYBOX_SYNC_INVITE:}
   # 墓碑保留天数（到期物理清除）
   tombstone-keep-days: ${GOODYBOX_SYNC_TOMBSTONE_KEEP_DAYS:90}
   # /auth/* 限速：每 IP 每分钟
-  auth-rate-limit: 10
+  auth-rate-limit: ${GOODYBOX_SYNC_AUTH_RATE_LIMIT:10}
   # 长轮询挂起时长（毫秒）
-  long-poll-timeout-ms: 25000
+  long-poll-timeout-ms: ${GOODYBOX_SYNC_LONG_POLL_TIMEOUT_MS:25000}

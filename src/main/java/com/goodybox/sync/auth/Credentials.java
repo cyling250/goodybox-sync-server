@@ -11,7 +11,7 @@ import java.util.HexFormat;
 /**
  * 凭据原语（协议 §2，与 Node 版语义连续）：
  * 密码 scrypt（随机盐 16B / 派生 64B）；token = SecureRandom 32B hex，只存
- * SHA-256 哈希；哈希比较用常量时间 MessageDigest.isEqual。
+ * SHA-256 哈希；验证按哈希等值查库。
  */
 public final class Credentials {
 
@@ -48,10 +48,5 @@ public final class Credentials {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    public static boolean constantTimeEquals(String a, String b) {
-        return MessageDigest.isEqual(
-                a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
     }
 }
