@@ -1,6 +1,6 @@
 # 项目交接文档（goodybox-sync-server）
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（暂无）。
-> 最后更新：2026-12-10 18:0x · Agent_20261210110000
+> 最后更新：2026-12-12 21:40 · Agent_20261212213900
 
 ## 项目快照
 - GoodyBox 待办云同步服务端：Java 21 + Spring Boot 3.3.4 + MyBatis-Plus 3.5.7，yudao-mini 分层（controller/service/dal/dto）；存储生产腾讯云 MySQL、本地/测试 H2 MODE=MySQL。
@@ -11,6 +11,11 @@
 - 红线：不改 protocol.md wire 语义；生产凭据只走环境变量不入仓；jacoco 未设 check 门槛（勿擅自加）。
 
 ## 历史任务
+### T-136 开源准备——LICENSE 补齐与敏感信息浅扫
+- 执行智能体：Agent_20261212213900
+- 结果：✅ 补 GPL-3.0 LICENSE（与桌面仓同版原文，md5 三仓一致）+ README License 章节/badge（版权归属句 cyling250）；敏感信息浅扫零硬编码凭据/无密钥文件入库
+- 相关坑：无新增
+
 ### T-135 砍除 push 域（产品裁定：APP 未立项不留预留）
 - 执行智能体：Agent_20261210110000
 - 结果：✅ PushController/PushTokenDO/PushTokenMapper 三文件删除 + schema push_tokens 表删除 + protocol.md v1.2→v1.3（删 §4.4，端点 10→9，原 §4.5 顺延）+ 2 个 push 测试用例删除 + chunked 用例改道 sync/push + deploy.md 存量库 DROP 迁移；grep 全仓 push 域零残留；测试 65→63 全绿
@@ -56,4 +61,5 @@
 - 解决：计数前置到 Filter 层就地完成，超限直接写 413，异常不过 Jackson（BodyLimitFilter）。教训：状态码契约敏感的体校验必须在 Filter 层闭环。
 
 ## 修改台账
+- 2026-12-12 21:40 Agent_20261212213900 ｜ 历史任务/台账 ｜ 新增 ｜ T-136 条目（开源 LICENSE + README 章节 + 敏感信息浅扫）
 - 2026-12-10 13:10 Agent_20261210110000 ｜ 全板块 ｜ 初建 ｜ T-133 条目 + P-001~003 + 快照

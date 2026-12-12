@@ -4,6 +4,8 @@ GoodyBox 待办云端同步 · 服务端（**Java 21 + Spring Boot 3 + MyBatis-P
 T-132 起自 Node 版迁移；架构范式参考 yudao-boot-mini 分层——controller → service(BO) →
 dal(DO/Mapper) → dto，仅取分层约定，不引入其登录/租户/Redis 体系）。云上是数据主库。
 
+[![License](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+
 - **功能范围（一期）**：个人账号体系（注册[邀请码]/登录/改密/设备管理）、待办同步 API
   （游标增量拉 + 幂等批量推 + 删除墓碑 + LWW + 时钟收编）、**长轮询变更唤醒
   （/sync/wait，A 机变更秒级传导 B 机）**、
@@ -51,3 +53,7 @@ src/test/      34 用例（随机端口 + H2，语义移植自 Node 版 vitest �
 docs/          protocol.md（协议唯一真源）/ deploy.md（CVM 上机手册）
 scripts/       gen-cert.sh（自建 CA 签服务器证书）
 ```
+
+## License
+
+本项目采用 [GNU General Public License v3.0（GPL-3.0）](LICENSE)授权：任何二次开发、分发的衍生作品都必须以 GPL-3.0 开源，闭源商用不被允许。
