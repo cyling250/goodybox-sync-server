@@ -1,6 +1,6 @@
 # 项目交接文档（goodybox-sync-server）
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（暂无）。
-> 最后更新：2026-12-12 21:40 · Agent_20261212213900
+> 最后更新：2026-12-12 21:5x · Agent_20261212213900
 
 ## 项目快照
 - GoodyBox 待办云同步服务端：Java 21 + Spring Boot 3.3.4 + MyBatis-Plus 3.5.7，yudao-mini 分层（controller/service/dal/dto）；存储生产腾讯云 MySQL、本地/测试 H2 MODE=MySQL。
@@ -11,6 +11,11 @@
 - 红线：不改 protocol.md wire 语义；生产凭据只走环境变量不入仓；jacoco 未设 check 门槛（勿擅自加）。
 
 ## 历史任务
+### T-137 开源推送——README 公开化清理
+- 执行智能体：Agent_20261212213900
+- 结果：✅ README 清理开发痕迹（内部任务号/Node 版迁移史/内部 PRD 链接/分支口径 → 姊妹仓库 GitHub 链接；测试数 34 过时校准为 60+，实测 @Test 64）并随 LICENSE 提交推送上库
+- 相关坑：无新增
+
 ### T-136 开源准备——LICENSE 补齐与敏感信息浅扫
 - 执行智能体：Agent_20261212213900
 - 结果：✅ 补 GPL-3.0 LICENSE（与桌面仓同版原文，md5 三仓一致）+ README License 章节/badge（版权归属句 cyling250）；敏感信息浅扫零硬编码凭据/无密钥文件入库
@@ -61,5 +66,6 @@
 - 解决：计数前置到 Filter 层就地完成，超限直接写 413，异常不过 Jackson（BodyLimitFilter）。教训：状态码契约敏感的体校验必须在 Filter 层闭环。
 
 ## 修改台账
+- 2026-12-12 21:5x Agent_20261212213900 ｜ README/历史任务/台账 ｜ 公开化+新增 ｜ T-137 条目（README 清理开发痕迹 + 推送上库）
 - 2026-12-12 21:40 Agent_20261212213900 ｜ 历史任务/台账 ｜ 新增 ｜ T-136 条目（开源 LICENSE + README 章节 + 敏感信息浅扫）
 - 2026-12-10 13:10 Agent_20261210110000 ｜ 全板块 ｜ 初建 ｜ T-133 条目 + P-001~003 + 快照

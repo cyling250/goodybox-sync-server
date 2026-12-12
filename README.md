@@ -1,25 +1,22 @@
 # goodybox-sync-server
 
-GoodyBox 待办云端同步 · 服务端（**Java 21 + Spring Boot 3 + MyBatis-Plus + 腾讯云 MySQL**，
-T-132 起自 Node 版迁移；架构范式参考 yudao-boot-mini 分层——controller → service(BO) →
-dal(DO/Mapper) → dto，仅取分层约定，不引入其登录/租户/Redis 体系）。云上是数据主库。
+GoodyBox 待办云同步 · 服务端（**Java 21 + Spring Boot 3 + MyBatis-Plus + 腾讯云 MySQL**）。
+架构分层参考 yudao-boot-mini（controller → service(BO) → dal(DO/Mapper) → dto，仅取分层约定，
+不引入其登录/租户/Redis 体系）。云上是数据主库。
 
 [![License](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-- **功能范围（一期）**：个人账号体系（注册[邀请码]/登录/改密/设备管理）、待办同步 API
+- **功能范围**：个人账号体系（注册[邀请码]/登录/改密/设备管理）、待办同步 API
   （游标增量拉 + 幂等批量推 + 删除墓碑 + LWW + 时钟收编）、**长轮询变更唤醒
   （/sync/wait，A 机变更秒级传导 B 机）**、
   TLS 直出（自建 CA）、数据面 TencentDB MySQL（托管自动备份）
-- **状态**：M1 本地完成（2026-12-09）——SpringBoot 集成测试 **34/34 全绿**（H2 MODE=MySQL）
-  + 腾讯云 MySQL 连通实证；对外协议 wire 格式与 Node 版完全一致（桌面/移动端零改动）
-- **需求真源**：桌面仓 `desktop/requirements/20261209-todo-cloud-sync-prd.md` §5/§8
-- **协议真源**：[docs/protocol.md](docs/protocol.md)（v1.3：移除推送 token 注册端点；v1.2：401 文案契约统一；v1.1：/sync/wait + 首同步以服务端为准）
-- **分支口径**：master；Node 版实现留档于历史提交（协议语义参照）
+- **协议契约**：[docs/protocol.md](docs/protocol.md)（v1.3：移除推送 token 注册端点；v1.2：401 文案契约统一；v1.1：/sync/wait + 首同步以服务端为准）
+- **姊妹仓库**：[桌面端](https://github.com/cyling250/goodybox) ｜ [Android 移动端](https://github.com/cyling250/goodybox-mobile)
 
-## 构建与测试（本机 JDK 21 + Maven）
+## 构建与测试（JDK 21 + Maven）
 
 ```bash
-mvn test          # 34 用例：auth/devices/sync/http+长轮询/墓碑清扫（H2 内存库，MODE=MySQL）
+mvn test          # 60+ 用例：auth/devices/sync/http+长轮询/墓碑清扫（H2 内存库，MODE=MySQL）
 mvn package       # 产出 target/goodybox-sync-server-0.2.0.jar（可执行 fat jar）
 ```
 
@@ -49,8 +46,8 @@ src/main/java/com/goodybox/sync/
   dal/        DO（users/devices/sync_items）+ MyBatis-Plus Mapper
   config/     AppProperties/WebMvc/拦截器装配
 src/main/resources/  application.yml（公共）+ local(H2)/prod(MySQL) profile + schema.sql
-src/test/      34 用例（随机端口 + H2，语义移植自 Node 版 vitest 套件）
-docs/          protocol.md（协议唯一真源）/ deploy.md（CVM 上机手册）
+src/test/      60+ 用例（随机端口 + H2）
+docs/          protocol.md（协议契约）/ deploy.md（部署手册）
 scripts/       gen-cert.sh（自建 CA 签服务器证书）
 ```
 
