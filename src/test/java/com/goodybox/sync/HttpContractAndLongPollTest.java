@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * HTTP 骨架契约（协议 §1）+ 长轮询唤醒（协议 v1.1 §4.5）。
+ * HTTP 骨架契约（协议 §1）+ 长轮询唤醒（协议 v1.3 §4.4）。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class HttpContractAndLongPollTest extends AbstractApiTest {
@@ -70,6 +70,15 @@ class HttpContractAndLongPollTest extends AbstractApiTest {
         ResponseEntity<Map> r = rawHttp.exchange("/api/v1/sync/push", HttpMethod.POST,
                 new HttpEntity<>(big.toString(), headers), Map.class);
         assertThat(r.getStatusCode().value()).isEqualTo(413);
+    }
+
+    @Test
+    void wait_negativeCursor_400() {
+        // 负游标在 controller 门口拒绝（不进挂单队列），文案与 pull 同一口径
+        String t = register("negwait", "d");
+        ResponseEntity<Map> r = api("GET", "/api/v1/sync/wait?cursor=-1", t, null);
+        assertThat(r.getStatusCode().value()).isEqualTo(400);
+        assertThat((String) r.getBody().get("error")).isEqualTo("cursor 非法");
     }
 
     @Test

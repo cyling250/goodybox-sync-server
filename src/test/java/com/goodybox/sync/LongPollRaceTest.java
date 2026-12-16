@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.fail;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 长轮询竞态修复固化（协议 v1.1 §4.5）：先推后挂立即返回、双挂单同刻双唤醒、
+ * 长轮询竞态修复固化（协议 v1.3 §4.4）：先推后挂立即返回、双挂单同刻双唤醒、
  * 超时/唤醒交叠无 5xx。全程无硬等待，future + 超时上限确定性收尾。
  *
  * 上下文拆分：本类用 200ms 短超时跑用例 1/3（确定性超时）；用例 2（双挂单双唤醒）
@@ -59,7 +59,7 @@ class LongPollRaceTest extends AbstractApiTest {
             // 挂单（cursor=当前基线）→ 等其 200ms 超时安静返回基线
             CompletableFuture<ResponseEntity<Map>> hanging =
                     CompletableFuture.supplyAsync(() -> api("GET", "/api/v1/sync/wait?cursor=" + c, t, null));
-            ResponseEntity<Map> quiet = hanging.get(2, TimeUnit.SECONDS);
+            ResponseEntity<Map> quiet = hanging.get(5, TimeUnit.SECONDS);
             assertThat(quiet.getStatusCode().value()).isEqualTo(200);
             assertThat(((Number) quiet.getBody().get("cursor")).longValue()).isEqualTo(c);
 

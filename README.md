@@ -33,8 +33,8 @@ GOODYBOX_SYNC_PORT=443 GOODYBOX_SYNC_INVITE=<邀请码> \
 java -jar target/goodybox-sync-server-0.2.0.jar
 ```
 
-TLS：`GOODYBOX_SYNC_TLS_CERT/KEY` 齐备时以 https 直出（证书见 `scripts/gen-cert.sh`）；
-缺省 http 仅限本地开发。部署全流程见 [docs/deploy.md](docs/deploy.md)。
+TLS：`GOODYBOX_SYNC_TLS_ENABLED=true` 且 `GOODYBOX_SYNC_TLS_CERT/KEY` 齐备时以 https 直出
+（证书见 `scripts/gen-cert.sh`）；缺省 http 仅限本地开发。部署全流程见 [docs/deploy.md](docs/deploy.md)。
 
 ## 目录
 

@@ -210,6 +210,51 @@ class SyncApiTest extends AbstractApiTest {
     }
 
     @Test
+    void push_batchOver500_400() {
+        String t = register("alice", "d");
+        // 单批 >500 条：门口整批拒绝（协议 §3 上限），不入库不落任何条目
+        java.util.List<Map<String, Object>> big = new java.util.ArrayList<>();
+        for (int i = 0; i < 501; i++) {
+            big.add(todoItem(String.format("batch%03d", i), null));
+        }
+        assertThat(push(t, big).getStatusCode().value()).isEqualTo(400);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sync_items WHERE user_id = (SELECT id FROM users WHERE username = 'alice')",
+                Integer.class)).isZero();
+    }
+
+    @Test
+    void pull_missingRemindMinutesAndMalformedData_toDtoFallback() {
+        String t = register("alice", "d");
+        assertThat(push(t, List.of(todoItem("keep00001", null))).getStatusCode().value()).isEqualTo(200);
+        // jdbc 直插两行：合法 JSON 但缺 remindMinutes 等键 / 非法 JSON——toDto 兜底
+        // （缺键 getOrDefault 默认值、remind 非数值落 -1、解析失败按空字段下发），不 500
+        Long userId = jdbc.queryForObject("SELECT id FROM users WHERE username = 'alice'", Long.class);
+        jdbc.update("INSERT INTO sync_items (user_id, uuid, type, date, data, deleted, updated_at, rev) "
+                        + "VALUES (?, ?, 'todo', '2026-12-14', ?, 0, 1000, 101)",
+                userId, "noremind01", "{\"text\":\"只有文本\"}");
+        jdbc.update("INSERT INTO sync_items (user_id, uuid, type, date, data, deleted, updated_at, rev) "
+                        + "VALUES (?, ?, 'todo', '2026-12-14', ?, 0, 1000, 102)",
+                userId, "badjson02", "broken{");
+        ResponseEntity<Map> r = pull(t, 0);
+        assertThat(r.getStatusCode().value()).isEqualTo(200);
+        List<Map<String, Object>> changes = (List<Map<String, Object>>) r.getBody().get("changes");
+        assertThat(changes).hasSize(3);
+        Map<String, Object> noRemind = changes.stream()
+                .filter(c -> "noremind01".equals(c.get("uuid"))).findFirst().orElseThrow();
+        // 缺 remindMinutes 键：非数值兜底 -1；缺 title/desc/time 键：getOrDefault 空串
+        assertThat(noRemind.get("remindMinutes")).isEqualTo(-1);
+        assertThat(noRemind.get("text")).isEqualTo("只有文本");
+        assertThat(noRemind.get("title")).isEqualTo("");
+        assertThat(noRemind.get("time")).isEqualTo("");
+        assertThat(noRemind.get("done")).isEqualTo(false);
+        Map<String, Object> badJson = changes.stream()
+                .filter(c -> "badjson02".equals(c.get("uuid"))).findFirst().orElseThrow();
+        assertThat(badJson.get("text")).isEqualTo("");
+        assertThat(badJson.get("remindMinutes")).isEqualTo(-1);
+    }
+
+    @Test
     void push_unknownFieldIgnored_notStoredNotEchoed() {
         String t = register("alice", "d");
         // 协议 §7 未知字段忽略：夹带协议外字段不报错、不落库、不回显

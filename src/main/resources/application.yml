@@ -6,6 +6,7 @@ server:
   port: ${GOODYBOX_SYNC_PORT:8080}
   # TLS 直出（Boot 3.3 原生支持 PEM 证书/私钥直配）。默认关闭：不设 GOODYBOX_SYNC_TLS_ENABLED
   # 即明文 HTTP，行为与改动前一致；true 且 CERT/KEY 两路径齐备时以 https 直出（见 docs/deploy.md §4）
+  # prod profile 下默认关闭（明文）启动会打 WARN 提醒（ProdTlsWarn）
   ssl:
     enabled: ${GOODYBOX_SYNC_TLS_ENABLED:false}
     certificate: ${GOODYBOX_SYNC_TLS_CERT:}

@@ -21,3 +21,6 @@ certs/
 # Java 构建产物
 target/
 *.i
+
+# 临时脚本（任务脚手架，保留本地不入库）
+temp_scripts/

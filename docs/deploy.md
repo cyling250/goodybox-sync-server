@@ -108,3 +108,10 @@ curl -k https://127.0.0.1/api/v1/health   # {"ok":true}
 - [ ] 限速 429 / 坏 JSON 400 / 坏 token 401 / 超限 413 就位
 - [ ] TencentDB 自动备份开启；回档演练一次
 - [ ] `journalctl -u goodybox-sync` 日志无密码/token 痕迹
+
+## 7. 附录
+
+- 本地开发变量 `GOODYBOX_SYNC_LOG_DIR`：仅 local profile（application-local.yml）的
+  服务端日志目录，缺省 `data/logs`；不进 systemd 生产配置（生产日志走 journalctl）。
+- 引入反向代理（nginx 等）前，先处理 X-Forwarded-For 与限速取 IP 口径：服务端限速
+  按 `remoteAddr` 取源 IP，不透传真实客户端 IP 则限速按代理 IP 计。

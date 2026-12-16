@@ -294,7 +294,7 @@ public class SyncService {
         }
     }
 
-    // ---- 长轮询（协议 v1.1 §4.5）----
+    // ---- 长轮询（协议 v1.3 §4.4）----
 
     /**
      * 挂起等待账号级变更：超过 timeout 前有 push 落库 → 立即返回当前游标；
@@ -316,6 +316,17 @@ public class SyncService {
         Runnable cleanup = () -> list.remove(result);
         result.onCompletion(cleanup);
         result.onTimeout(() -> result.setResult(new WaitResponse(baseline)));
+        // 挂单窗口闭合复查：读 baseline 与挂单之间若 push 提交并唤醒，本 waiter
+        // 错过 wakeWaiters 的遍历快照，只能干等超时（正确性无损、体验劣化一个周期）——
+        // 挂单后重读一次 maxRev，已领先游标则当场自答（摘单由 onCompletion 回调完成）
+        Long recheck = itemMapper.maxRev(userId);
+        if (recheck != null && recheck > clientCursor && !result.hasResult()) {
+            try {
+                result.setResult(new WaitResponse(recheck));
+            } catch (IllegalStateException e) {
+                // 超时/完成回调抢先定型则跳过（摘单已由回调负责）
+            }
+        }
         return result;
     }
 
