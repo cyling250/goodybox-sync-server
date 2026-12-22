@@ -51,3 +51,8 @@ app:
   auth-rate-limit: ${GOODYBOX_SYNC_AUTH_RATE_LIMIT:10}
   # 长轮询挂起时长（毫秒）
   long-poll-timeout-ms: ${GOODYBOX_SYNC_LONG_POLL_TIMEOUT_MS:25000}
+  # 自托管热更新包目录（windows/android 子目录放 manifest.json + 安装包，热更新免重启）
+  updates-dir: ${GOODYBOX_SYNC_UPDATES_DIR:./updates}
+  # 预埋网页控制台静态目录与限时展示开关文件（默认空 = 关闭，所有 /demo 请求静默 404）
+  web-demo-dir: ${GOODYBOX_WEB_DEMO_DIR:}
+  web-demo-state-file: ${GOODYBOX_WEB_DEMO_STATE_FILE:}

@@ -53,3 +53,22 @@ CREATE TABLE IF NOT EXISTS login_logs (
   INDEX idx_loginlog_user (username, created_at),
   INDEX idx_loginlog_time (created_at)
 );
+
+-- relay_jobs    手机远程派活给桌面 GAH 管家的加密中继队列（默认 24h TTL，7 天自动清理）
+CREATE TABLE IF NOT EXISTS relay_jobs (
+  id               VARCHAR(64) NOT NULL,
+  user_id          BIGINT      NOT NULL,
+  source_device_id BIGINT      NOT NULL DEFAULT 0,
+  worker_device_id BIGINT      NOT NULL DEFAULT 0,
+  status           VARCHAR(16) NOT NULL,
+  encrypted        TINYINT     NOT NULL DEFAULT 0,
+  command_payload  TEXT        NOT NULL,
+  result_payload   TEXT        NOT NULL,
+  error_msg        VARCHAR(512) NOT NULL DEFAULT '',
+  created_at       BIGINT      NOT NULL,
+  updated_at       BIGINT      NOT NULL,
+  expires_at       BIGINT      NOT NULL,
+  PRIMARY KEY (id),
+  INDEX idx_relay_user_updated (user_id, updated_at),
+  INDEX idx_relay_user_status (user_id, status, expires_at)
+);

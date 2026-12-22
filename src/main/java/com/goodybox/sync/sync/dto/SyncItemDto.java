@@ -17,6 +17,8 @@ public class SyncItemDto {
     public boolean done;
     public String time = "";
     public int remindMinutes = -1;
+    /** 端到端加密信封（E2EE v1: "gb1:<base64>"；非空时服务端盲存密文，不解析明文内容） */
+    public String cipher = "";
     public boolean deleted;
     /** 包装类型：缺失（null）与负值都在校验面拒绝（协议 §3 必填） */
     public Long updated_at;

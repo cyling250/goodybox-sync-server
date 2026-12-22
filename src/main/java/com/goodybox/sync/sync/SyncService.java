@@ -51,6 +51,8 @@ public class SyncService {
     private static final int DEFAULT_LIMIT = 200;
     private static final int MAX_LIMIT = 500;
     private static final int MAX_BATCH_ITEMS = 500;
+    /** 单账号允许同时挂起的长轮询上限：防止异常客户端重连堆积耗尽异步连接槽 */
+    static final int MAX_WAITERS_PER_USER = 16;
     private static final Pattern DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
     private static final Pattern TIME = Pattern.compile("^([01]\\d|2[0-3]):[0-5]\\d$");
     private static final DateTimeFormatter STRICT_DATE =
@@ -103,6 +105,7 @@ public class SyncService {
             throw ApiException.badRequest("remindMinutes 非法（-1/0/1..720）");
         }
         it.remindMinutes = raw.remindMinutes;
+        it.cipher = strField(raw.cipher, 32768);
         if (raw.updated_at == null || raw.updated_at < 0) {
             throw ApiException.badRequest("updated_at 非法");
         }
@@ -176,6 +179,8 @@ public class SyncService {
             d.time = String.valueOf(payload.getOrDefault("time", ""));
             Object remind = payload.get("remindMinutes");
             d.remindMinutes = remind instanceof Number n ? n.intValue() : -1;
+            Object cipher = payload.get("cipher");
+            d.cipher = cipher == null ? "" : String.valueOf(cipher);
         } catch (Exception e) {
             log.warn("item data JSON 解析失败 uuid={}（按空字段下发）", r.getUuid());
         }
@@ -194,25 +199,33 @@ public class SyncService {
         }
         long nowMs = System.currentTimeMillis();
         List<Boolean> applied = new ArrayList<>(rawItems.size());
+        boolean anyApplied = false;
         for (SyncItemDto raw : rawItems) {
             SyncItemDto item = normalize(raw);
             item.updated_at = clampUpdatedAt(item.updated_at, nowMs);
-            applied.add(applyOne(userId, item));
+            boolean ok = applyOne(userId, item);
+            applied.add(ok);
+            if (ok) {
+                anyApplied = true;
+            }
         }
         Long cursor = itemMapper.maxRev(userId);
         long wakeCursor = cursor == null ? 0 : cursor;
-        // 提交后唤醒：事务内唤醒早于 commit，对端被唤醒即拉可能读到旧数据（假空轮）；
-        // afterCommit 保证唤醒即拉必有数据
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    wakeWaiters(userId, wakeCursor);
-                }
-            });
-        } else {
-            // 防御分支：无事务同步激活时直接同步唤醒（语义退回旧路径，不影响正确性）
-            wakeWaiters(userId, wakeCursor);
+        // 仅在至少有一条真实落库时才唤醒挂起的长轮询（避免全 applied:false 的陈旧重试引发无效惊群唤醒）
+        if (anyApplied) {
+            // 提交后唤醒：事务内唤醒早于 commit，对端被唤醒即拉可能读到旧数据（假空轮）；
+            // afterCommit 保证唤醒即拉必有数据
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        wakeWaiters(userId, wakeCursor);
+                    }
+                });
+            } else {
+                // 防御分支：无事务同步激活时直接同步唤醒（语义退回旧路径，不影响正确性）
+                wakeWaiters(userId, wakeCursor);
+            }
         }
         return new PushResponse(applied, wakeCursor);
     }
@@ -227,13 +240,17 @@ public class SyncService {
         }
         String data;
         try {
-            data = objectMapper.writeValueAsString(Map.of(
-                    "text", item.text,
-                    "title", item.title,
-                    "desc", item.desc,
-                    "done", item.done,
-                    "time", item.time,
-                    "remindMinutes", item.remindMinutes));
+            java.util.Map<String, Object> fields = new java.util.LinkedHashMap<>();
+            fields.put("text", item.text);
+            fields.put("title", item.title);
+            fields.put("desc", item.desc);
+            fields.put("done", item.done);
+            fields.put("time", item.time);
+            fields.put("remindMinutes", item.remindMinutes);
+            if (item.cipher != null && !item.cipher.isEmpty()) {
+                fields.put("cipher", item.cipher);
+            }
+            data = objectMapper.writeValueAsString(fields);
         } catch (Exception e) {
             throw new IllegalStateException("item data 序列化失败", e);
         }
@@ -301,6 +318,9 @@ public class SyncService {
      * 超时 → 返回当前游标（客户端对比自身游标决定是否拉取）。数据面始终走 pull。
      */
     public DeferredResult<WaitResponse> wait(Long userId, long clientCursor) {
+        if (clientCursor < 0) {
+            throw ApiException.badRequest("cursor 非法");
+        }
         DeferredResult<WaitResponse> result = new DeferredResult<>(
                 properties.getLongPollTimeoutMs());
         Long current = itemMapper.maxRev(userId);
@@ -313,9 +333,29 @@ public class SyncService {
         CopyOnWriteArrayList<DeferredResult<WaitResponse>> list =
                 waiters.computeIfAbsent(userId, k -> new CopyOnWriteArrayList<>());
         list.add(result);
-        Runnable cleanup = () -> list.remove(result);
+        // 超出单账号并发长轮询上限时，先释放最老的挂单返回当前游标，防止异常重连耗尽容器连接
+        while (list.size() > MAX_WAITERS_PER_USER) {
+            DeferredResult<WaitResponse> oldest = list.get(0);
+            if (oldest == result) {
+                break;
+            }
+            list.remove(oldest);
+            if (!oldest.hasResult()) {
+                try {
+                    oldest.setResult(new WaitResponse(baseline));
+                } catch (IllegalStateException ignored) {
+                    // 已由并发唤醒/超时定型
+                }
+            }
+        }
+        Runnable cleanup = () -> removeWaiter(userId, result);
         result.onCompletion(cleanup);
-        result.onTimeout(() -> result.setResult(new WaitResponse(baseline)));
+        result.onError(ex -> cleanup.run());
+        result.onTimeout(() -> {
+            Long latest = itemMapper.maxRev(userId);
+            long latestRev = latest == null ? baseline : Math.max(baseline, latest);
+            result.setResult(new WaitResponse(latestRev));
+        });
         // 挂单窗口闭合复查：读 baseline 与挂单之间若 push 提交并唤醒，本 waiter
         // 错过 wakeWaiters 的遍历快照，只能干等超时（正确性无损、体验劣化一个周期）——
         // 挂单后重读一次 maxRev，已领先游标则当场自答（摘单由 onCompletion 回调完成）
@@ -328,6 +368,14 @@ public class SyncService {
             }
         }
         return result;
+    }
+
+    /** 摘除单个 waiter，并在该账号无活跃挂单时清理 map 空桶，防止长期运行残留空集合 */
+    private void removeWaiter(Long userId, DeferredResult<WaitResponse> target) {
+        waiters.computeIfPresent(userId, (k, list) -> {
+            list.remove(target);
+            return list.isEmpty() ? null : list;
+        });
     }
 
     /**
@@ -347,7 +395,7 @@ public class SyncService {
             }
             try {
                 w.setResult(body);
-                list.remove(w); // 唤醒成功才摘除；晚于遍历快照挂入的不受影响
+                removeWaiter(userId, w); // 唤醒成功才摘除，空桶一并清理
             } catch (IllegalStateException e) {
                 // 超时/完成回调竞态，已定型则跳过（摘单由 onCompletion 回调负责）
             }

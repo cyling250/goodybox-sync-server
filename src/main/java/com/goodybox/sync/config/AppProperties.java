@@ -20,6 +20,15 @@ public class AppProperties {
     /** 长轮询挂起时长（毫秒，协议 /sync/wait） */
     private long longPollTimeoutMs = 25_000;
 
+    /** 自托管热更新目录（按 platform 子目录放 manifest.json 与安装包，热读取免重启） */
+    private String updatesDir = "./updates";
+
+    /** 预埋网页静态目录（仅在限时展示开关开启时经 Basic Auth 提供，默认关闭返 404） */
+    private String webDemoDir = "";
+
+    /** 限时展示开关文件路径（内容为毫秒时间戳，缺失/过期一律 404，热读取免重启） */
+    private String webDemoStateFile = "";
+
     public String getInvites() {
         return invites;
     }
@@ -62,5 +71,29 @@ public class AppProperties {
 
     public void setLongPollTimeoutMs(long longPollTimeoutMs) {
         this.longPollTimeoutMs = longPollTimeoutMs;
+    }
+
+    public String getUpdatesDir() {
+        return updatesDir;
+    }
+
+    public void setUpdatesDir(String updatesDir) {
+        this.updatesDir = updatesDir;
+    }
+
+    public String getWebDemoDir() {
+        return webDemoDir;
+    }
+
+    public void setWebDemoDir(String webDemoDir) {
+        this.webDemoDir = webDemoDir;
+    }
+
+    public String getWebDemoStateFile() {
+        return webDemoStateFile;
+    }
+
+    public void setWebDemoStateFile(String webDemoStateFile) {
+        this.webDemoStateFile = webDemoStateFile;
     }
 }
