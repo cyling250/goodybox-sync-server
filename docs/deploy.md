@@ -95,13 +95,36 @@ curl -k https://127.0.0.1/api/v1/health   # {"ok":true}
 健康判据：`GET /actuator/health`（actuator，含 DB 连通探针；只暴露 health 端点）
 返回 `{"status":"UP"}`，systemd/巡检可用其替代静态 `/api/v1/health`。
 
-## 5. 备份与恢复
+## 5. 部署约束（单实例）
+
+**一期必须单实例部署**：一台 CVM + 一个 systemd 服务承载全部流量，不扩多实例、前面不加
+负载均衡、不做双跑（blue-green 同时在线）。原因是服务端有两处状态在进程内，跨进程不共享：
+
+- **长轮询唤醒**：`/sync/wait` 的挂单存在进程内 `ConcurrentHashMap`（`SyncService` 的
+  `waiters` 字段，按账号挂 `DeferredResult`），push 提交后只唤醒**本进程**的等待者。
+  多实例下客户端挂在 A、push 落到 B，A 的挂单收不到唤醒，只能干等到超时——表现为
+  "秒级唤醒失效、退化成 25 秒一轮轮询"（数据不丢，是体验劣化）。
+- **rev 取号**：`sync_items.rev` 的账号级单调递增靠进程内行锁串行化（事务内
+  `FOR UPDATE` 读取号 + `UNIQUE(user_id, rev)` 兜底）。两个实例各自取号会撞号或跳号：
+  撞号被唯一约束拒绝（对端收 400），跳号让 pull 游标越过尚未提交的更低 rev 行——
+  **rev 单调性被破坏、游标语义失效，可能漏读变更**（比唤醒丢失更严重）。
+
+所以扩容不是"再加一台机器"，而是先把这两处状态外置，前置条件缺一不可：
+
+1. **Redis pub/sub 唤醒**：push 提交后发布账号级消息，各实例订阅并唤醒本进程 waiter；
+2. **数据库序列取号**：rev 改由数据库序列/号段分配（如序列表或 `AUTO_INCREMENT` 辅助表），
+   替代进程内行锁串行。
+
+两个前置条件都落地并验证通过之前，禁止多实例（含容器多副本、systemd 起多份、反向代理后
+挂多台）。一期也没有负载均衡需求：健康判据仍用 `GET /actuator/health` 单点巡检即可。
+
+## 6. 备份与恢复
 
 - 数据面：TencentDB 自动备份（控制台配置保留期）+ 可选手动 `mysqldump`。
 - **恢复**：TencentDB 控制台按备份点回档（或 mysqldump 导回）→ 客户端下轮对账
   自愈（游标归零重拉 + 本地 diff 重推；无基线条目以服务端为准收编）。
 
-## 6. 验收清单（M1 上机）
+## 7. 验收清单（M1 上机）
 
 - [ ] 注册/登录/改密/登出/设备列表/吊销全流程
 - [ ] 桌面端推拉闭环 + 长轮询秒级唤醒（对拍脚本模拟第二客户端）
@@ -109,7 +132,7 @@ curl -k https://127.0.0.1/api/v1/health   # {"ok":true}
 - [ ] TencentDB 自动备份开启；回档演练一次
 - [ ] `journalctl -u goodybox-sync` 日志无密码/token 痕迹
 
-## 7. 附录
+## 8. 附录
 
 - 本地开发变量 `GOODYBOX_SYNC_LOG_DIR`：仅 local profile（application-local.yml）的
   服务端日志目录，缺省 `data/logs`；不进 systemd 生产配置（生产日志走 journalctl）。
