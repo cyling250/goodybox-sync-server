@@ -57,6 +57,41 @@ class SyncApiTest extends AbstractApiTest {
     }
 
     @Test
+    void push_sameUuidSecondPushSameContentNewerTimestamp_applied() {
+        String t = register("alice", "d");
+        assertThat(push(t, List.of(todoItem("aaa11111", Map.of("text", "同内容", "updated_at", 1000L))))
+                .getBody().get("applied")).isEqualTo(List.of(true));
+        // 同 uuid 第二次 push 相同内容（updated_at 前拨）→ 新于现存即应用
+        ResponseEntity<Map> r = push(t, List.of(
+                todoItem("aaa11111", Map.of("text", "同内容", "updated_at", 2000L))));
+        assertThat(r.getBody().get("applied")).isEqualTo(List.of(true));
+        // 同 uuid 推送更旧时间戳的不同内容 → LWW 丢弃，行保持 2000 版
+        ResponseEntity<Map> stale = push(t, List.of(
+                todoItem("aaa11111", Map.of("text", "旧到回退", "updated_at", 1500L))));
+        assertThat(stale.getBody().get("applied")).isEqualTo(List.of(false));
+        List<Map<String, Object>> changes = (List<Map<String, Object>>) pull(t, 0).getBody().get("changes");
+        assertThat(changes).hasSize(1);
+        assertThat(changes.get(0).get("text")).isEqualTo("同内容");
+        assertThat(((Number) changes.get(0).get("updated_at")).longValue()).isEqualTo(2000L);
+    }
+
+    @Test
+    void responses_carryServerTime_epochMillis() {
+        String t = register("alice", "d");
+        long before = System.currentTimeMillis();
+        ResponseEntity<Map> pr = push(t, List.of(todoItem("srv00001", null)));
+        ResponseEntity<Map> pl = pull(t, 0);
+        long after = System.currentTimeMillis();
+        // 字段名必须恰为 serverTime（v1.3.1 契约，mobile 端用于 LWW 时钟域校正）
+        assertThat(pr.getBody()).containsKeys("applied", "cursor", "serverTime");
+        assertThat(pl.getBody()).containsKeys("changes", "cursor", "serverTime");
+        long pushTime = ((Number) pr.getBody().get("serverTime")).longValue();
+        long pullTime = ((Number) pl.getBody().get("serverTime")).longValue();
+        assertThat(pushTime).isBetween(before, after);
+        assertThat(pullTime).isBetween(before, after);
+    }
+
+    @Test
     void push_clockClamp_serverTimeAdopted() {
         String t = register("alice", "d");
         long ahead = System.currentTimeMillis() + 10 * 60 * 1000L;

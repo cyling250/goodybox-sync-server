@@ -186,6 +186,74 @@ class SyncConcurrencyTest extends AbstractApiTest {
     }
 
     @Test
+    void concurrentPush_sameUuid_identicalContent_noBatchFailure() throws Exception {
+        register("dave", "desktop");
+        String t1 = login("dave", "password123", "deviceA");
+        String t2 = login("dave", "password123", "deviceB");
+        RestTemplate c1 = newClient();
+        RestTemplate c2 = newClient();
+
+        // P0 回归：双设备同刻并发首推同一 uuid（同内容同 updated_at）。旧实现双方都判
+        // existing==null 双 insert 撞 PK (user_id,uuid)，DuplicateKeyException 冒泡废掉整批
+        // 400「数据冲突」；修复后败方单条转 LWW 重读重判：updated_at 不新于现存 → applied:false
+        List<ResponseEntity<Map>> rs = racePair(
+                () -> push(c1, t1, List.of(
+                        todoItem("dup00001", Map.of("text", "同文")),
+                        todoItem("dup00002", Map.of("text", "同文")))),
+                () -> push(c2, t2, List.of(
+                        todoItem("dup00001", Map.of("text", "同文")),
+                        todoItem("dup00002", Map.of("text", "同文")))),
+                15);
+        // 双批都 200：败方整批不再被撞键条目牵连（P0 断言点）
+        assertThat(rs.get(0).getStatusCode().value()).isEqualTo(200);
+        assertThat(rs.get(1).getStatusCode().value()).isEqualTo(200);
+        // 恰好一方全胜 [true,true]，另一方整批 [false,false]（同 updated_at 下 LWW 判定确定；
+        // 谁先落库随竞态，不固定指派）
+        List<?> ap1 = (List<?>) rs.get(0).getBody().get("applied");
+        List<?> ap2 = (List<?>) rs.get(1).getBody().get("applied");
+        assertThat(List.of(ap1, ap2))
+                .containsExactlyInAnyOrder(List.of(true, true), List.of(false, false));
+        // 无重复落库：两 uuid 恰好各一行（撞键方未再 insert）
+        Integer rows = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sync_items WHERE user_id = " +
+                        "(SELECT id FROM users WHERE username = 'dave')", Integer.class);
+        assertThat(rows).isEqualTo(2);
+    }
+
+    @Test
+    void concurrentPush_sameUuid_newerContent_lwwWins() throws Exception {
+        register("erin", "desktop");
+        String t1 = login("erin", "password123", "deviceA");
+        String t2 = login("erin", "password123", "deviceB");
+        RestTemplate c1 = newClient();
+        RestTemplate c2 = newClient();
+
+        // 败方撞键后重读转入 LWW 更新路径：updated_at 更新的推送内容必须最终胜出落库
+        List<ResponseEntity<Map>> rs = racePair(
+                () -> push(c1, t1, List.of(
+                        todoItem("dup10001", Map.of("text", "旧", "updated_at", 1000L)))),
+                () -> push(c2, t2, List.of(
+                        todoItem("dup10001", Map.of("text", "新", "updated_at", 9000L)))),
+                15);
+        assertThat(rs.get(0).getStatusCode().value()).isEqualTo(200);
+        assertThat(rs.get(1).getStatusCode().value()).isEqualTo(200);
+        // 新版本方恒 applied:true（先到即 insert；后到撞键转更新）；旧版本方按先后顺序不定
+        assertThat(rs.get(1).getBody().get("applied")).isEqualTo(List.of(true));
+        assertThat((List<?>) rs.get(0).getBody().get("applied")).hasSize(1);
+        // 恰好一行且为新版本内容
+        Integer rows = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sync_items WHERE user_id = " +
+                        "(SELECT id FROM users WHERE username = 'erin') AND uuid = 'dup10001'",
+                Integer.class);
+        assertThat(rows).isEqualTo(1);
+        ResponseEntity<Map> pull = api(c1, "GET", "/api/v1/sync/pull?cursor=0", t1, null);
+        List<Map<String, Object>> changes = (List<Map<String, Object>>) pull.getBody().get("changes");
+        assertThat(changes).hasSize(1);
+        assertThat(changes.get(0).get("text")).isEqualTo("新");
+        assertThat(((Number) changes.get(0).get("updated_at")).longValue()).isEqualTo(9000L);
+    }
+
+    @Test
     void concurrentRegister_sameUsername_oneWinsOne400() throws Exception {
         RestTemplate c1 = newClient();
         RestTemplate c2 = newClient();

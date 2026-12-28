@@ -13,6 +13,7 @@ import com.goodybox.sync.sync.dto.SyncItemDto;
 import com.goodybox.sync.sync.dto.WaitResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -154,7 +155,7 @@ public class SyncService {
             changes.add(toDto(r));
         }
         long newCursor = rows.isEmpty() ? cursor : rows.get(rows.size() - 1).getRev();
-        return new PullResponse(changes, newCursor);
+        return new PullResponse(changes, newCursor, System.currentTimeMillis());
     }
 
     private SyncItemDto toDto(SyncItemDO r) {
@@ -214,10 +215,15 @@ public class SyncService {
             // 防御分支：无事务同步激活时直接同步唤醒（语义退回旧路径，不影响正确性）
             wakeWaiters(userId, wakeCursor);
         }
-        return new PushResponse(applied, wakeCursor);
+        return new PushResponse(applied, wakeCursor, System.currentTimeMillis());
     }
 
-    /** 单条 upsert（LWW）：仅当 updated_at 新于现存才应用（事务内占号进 rev 序列） */
+    /**
+     * 单条 upsert（LWW）：仅当 updated_at 新于现存才应用（事务内占号进 rev 序列）。
+     * 并发首推同 uuid：两事务可能都判 existing==null 而双 insert 撞 PK (user_id,uuid)——
+     * 捕获 DuplicateKeyException 后按 (user_id,uuid) 重读该行（FOR UPDATE 当前读，穿透
+     * RR 快照），转入与既有路径相同的 LWW 比较与更新，异常不冒泡、批内其余条目不受牵连。
+     */
     private boolean applyOne(Long userId, SyncItemDto item) {
         SyncItemDO existing = itemMapper.selectOne(Wrappers.<SyncItemDO>lambdaQuery()
                 .eq(SyncItemDO::getUserId, userId)
@@ -247,13 +253,37 @@ public class SyncService {
         row.setUpdatedAt(item.updated_at);
         row.setRev(itemMapper.nextRev(userId));
         if (existing == null) {
-            itemMapper.insert(row);
+            try {
+                itemMapper.insert(row);
+                return true;
+            } catch (DuplicateKeyException e) {
+                existing = itemMapper.selectOne(Wrappers.<SyncItemDO>lambdaQuery()
+                        .eq(SyncItemDO::getUserId, userId)
+                        .eq(SyncItemDO::getUuid, item.uuid)
+                        .last("FOR UPDATE"));
+                if (existing == null) {
+                    // 理论不可达：撞的是 (user_id,uuid) 之外的唯一键（如空账号并发取号残余撞
+                    // uk_items_rev 且本 uuid 尚无行）——维持旧行为向上抛，由全局兜底回协议 400
+                    throw e;
+                }
+                if (item.updated_at <= existing.getUpdatedAt()) {
+                    // 对端已落库且不旧于本端：本条按 LWW 丢弃（占用的 rev 留空档，不影响游标语义）
+                    return false;
+                }
+                updateRow(userId, row);
+                return true;
+            }
         } else {
-            itemMapper.update(row, Wrappers.<SyncItemDO>lambdaUpdate()
-                    .eq(SyncItemDO::getUserId, userId)
-                    .eq(SyncItemDO::getUuid, item.uuid));
+            updateRow(userId, row);
         }
         return true;
+    }
+
+    /** 按 (user_id,uuid) 原位更新条目内容与 LWW 时间戳 */
+    private void updateRow(Long userId, SyncItemDO row) {
+        itemMapper.update(row, Wrappers.<SyncItemDO>lambdaUpdate()
+                .eq(SyncItemDO::getUserId, userId)
+                .eq(SyncItemDO::getUuid, row.getUuid()));
     }
 
     // ---- 墓碑清扫 ----
