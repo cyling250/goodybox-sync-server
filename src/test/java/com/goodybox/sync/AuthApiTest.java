@@ -158,4 +158,41 @@ class AuthApiTest extends AbstractApiTest {
         assertThat(api("POST", "/api/v1/auth/login", null, body).getStatusCode().value()).isEqualTo(429);
         assertThat(api("GET", "/api/v1/health", null, null).getStatusCode().value()).isEqualTo(200);
     }
+
+    /**
+     * 直传 java.net.URI 的 POST 口径：String 路径会被 RestTemplate 模板展开重编码，
+     * 无法保证线上字节形态；URI 直传保真 %xx / ;xxx 原样到达服务端（限速绕过用例专用）。
+     */
+    @SuppressWarnings("unchecked")
+    private ResponseEntity<Map> postRaw(java.net.URI uri, Object body) {
+        org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+        headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+        return http.exchange(uri, org.springframework.http.HttpMethod.POST,
+                new org.springframework.http.HttpEntity<>(body, headers), Map.class);
+    }
+
+    /** 百分号编码变体与明文路径同配额：l%6Fgin 解码后即 login，第 11 次同样 429（不可绕过） */
+    @Test
+    void authRateLimit_percentEncodedLoginVariant_cannotBypass() {
+        Map<String, Object> body = Map.of("username", "nobody", "password", "password123");
+        java.net.URI encoded = java.net.URI.create("/api/v1/auth/l%6Fgin");
+        for (int i = 0; i < 10; i++) {
+            assertThat(postRaw(encoded, body).getStatusCode().value()).isEqualTo(401);
+        }
+        assertThat(postRaw(encoded, body).getStatusCode().value()).isEqualTo(429);
+        // 解码口径对齐不扩大限速面：非 auth 路径（health）依旧豁免
+        assertThat(api("GET", "/api/v1/health", null, null).getStatusCode().value()).isEqualTo(200);
+    }
+
+    /** 分号参数变体与明文路径同配额：login;x=1 剥参数后即 login，第 11 次同样 429（不可绕过） */
+    @Test
+    void authRateLimit_matrixParamLoginVariant_cannotBypass() {
+        Map<String, Object> body = Map.of("username", "nobody", "password", "password123");
+        java.net.URI matrix = java.net.URI.create("/api/v1/auth/login;x=1");
+        for (int i = 0; i < 10; i++) {
+            assertThat(postRaw(matrix, body).getStatusCode().value()).isEqualTo(401);
+        }
+        assertThat(postRaw(matrix, body).getStatusCode().value()).isEqualTo(429);
+        assertThat(api("GET", "/api/v1/health", null, null).getStatusCode().value()).isEqualTo(200);
+    }
 }

@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * /auth/* 限速（协议 §1：每 IP 每分钟 10 次，判定 + 记账一体）。
@@ -32,16 +33,22 @@ public class RateLimiter {
         if (windows.size() > CLEANUP_THRESHOLD) {
             windows.entrySet().removeIf(e -> nowMs - e.getValue().start() >= 60_000L);
         }
-        Window w = windows.get(ip);
-        if (w == null || nowMs - w.start() >= 60_000L) {
-            windows.put(ip, new Window(nowMs, 1));
-            return true;
-        }
-        if (w.count() >= limit) {
-            return false;
-        }
-        windows.put(ip, new Window(w.start(), w.count() + 1));
-        return true;
+        AtomicBoolean allowed = new AtomicBoolean(false);
+        // get 与 put 两步之间并发请求可读到同一旧计数再各自写回（丢更新）：
+        // 第 11 个并发请求本应拒绝却被放行，限速面缩水——compute 把判定与记账
+        // 收进同键单次原子操作；deny 分支返回原值，语义与旧实现一致（不记账、不续期）
+        windows.compute(ip, (k, w) -> {
+            if (w == null || nowMs - w.start() >= 60_000L) {
+                allowed.set(true);
+                return new Window(nowMs, 1);
+            }
+            if (w.count() >= limit) {
+                return w;
+            }
+            allowed.set(true);
+            return new Window(w.start(), w.count() + 1);
+        });
+        return allowed.get();
     }
 
     /** 测试辅助：清空窗口 */

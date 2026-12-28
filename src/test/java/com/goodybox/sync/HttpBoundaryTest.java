@@ -69,12 +69,73 @@ class HttpBoundaryTest extends AbstractApiTest {
         assertThat(resp).contains("\"applied\":[]");
     }
 
+    /** 无任何长度头的 GET：无体方法零影响，正常放行到路由（200） */
+    @Test
+    void getWithoutLengthHeaders_passesThrough() throws Exception {
+        String resp = sendBareRequest("GET", "/api/v1/health");
+        assertThat(resp).startsWith("HTTP/1.1 200");
+        assertThat(resp).contains("\"ok\":true");
+    }
+
+    /** 无任何长度头的 PUT：写体方法门口即 413（无法预先限流，按上限语义拒绝） */
+    @Test
+    void putWithoutLengthHeaders_413() throws Exception {
+        String resp = sendBareRequest("PUT", "/api/v1/sync/push");
+        assertThat(resp).startsWith("HTTP/1.1 413");
+        assertThat(resp).contains("请求体超限（上限 1MB）");
+    }
+
     @Test
     void internalError_500() {
         // 500 分支契约：未知异常统一 {"error":"内部错误"}
         ResponseEntity<Map> r = api("GET", "/test/boom", null, null);
         assertThat(r.getStatusCode().value()).isEqualTo(500);
         assertThat(r.getBody().get("error")).isEqualTo("内部错误");
+    }
+
+    /** 手写裸请求（不带 Content-Length / Transfer-Encoding / 体），返回完整响应文本（读满定长体即收） */
+    private String sendBareRequest(String method, String path) throws Exception {
+        URI uri = URI.create(http.getRootUri());
+        try (Socket socket = new Socket(uri.getHost(), uri.getPort())) {
+            socket.setSoTimeout(15_000);
+            OutputStream out = socket.getOutputStream();
+            String head = method + " " + path + " HTTP/1.1\r\n"
+                    + "Host: " + uri.getHost() + ':' + uri.getPort() + "\r\n"
+                    + "Content-Type: application/json\r\n"
+                    + "\r\n";
+            out.write(head.getBytes(StandardCharsets.ISO_8859_1));
+            out.flush();
+            // 读响应：与 sendChunked 同口径，头齐后按 Content-Length 读满（keep-alive 自动补该头）
+            InputStream in = socket.getInputStream();
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] rb = new byte[4096];
+            int headEnd = -1;
+            int contentLength = -1;
+            while (true) {
+                int n = in.read(rb);
+                if (n < 0) {
+                    break;
+                }
+                buf.write(rb, 0, n);
+                byte[] all = buf.toByteArray();
+                if (headEnd < 0) {
+                    String s = new String(all, StandardCharsets.ISO_8859_1);
+                    headEnd = s.indexOf("\r\n\r\n");
+                    if (headEnd >= 0) {
+                        for (String line : s.substring(0, headEnd).split("\r\n")) {
+                            if (line.toLowerCase().startsWith("content-length:")) {
+                                contentLength = Integer.parseInt(
+                                        line.substring(line.indexOf(':') + 1).trim());
+                            }
+                        }
+                    }
+                }
+                if (headEnd >= 0 && (contentLength < 0 || all.length >= headEnd + 4 + contentLength)) {
+                    break;
+                }
+            }
+            return new String(buf.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 
     /** 手写 chunked 报文发 POST，返回完整响应文本（状态行+头+定长体读满即收） */

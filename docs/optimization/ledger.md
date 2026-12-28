@@ -37,4 +37,20 @@
 - **设计文档遗留批 C/观察项**：改密失败 401 不收口（桌面端既有行为，观察项待用户裁决）；同 IP 连续登录失败叠加限速（可选增强，未排期）；4 处"协议 v1.1 §4.5"钉定注释可顺手改 §4.4
 - **下次 `/optimize 测试` 续接**：branch 覆盖 81.5% 是主空间——为 jacoco 设 check 门槛（common/* 与 sync/SyncService branch ≥85%）并补弱覆盖模块；行覆盖 95.2% 已达标
 - **用户侧待办**：生产 443 若此前按旧手册部署（明文 HTTP），按新 deploy.md 设 TLS 三变量重新部署；存量库执行迁移 SQL（uk_items_rev + login_logs 建表）
-- 未立项观察项：application-local.yml 的 GOODYBOX_SYNC_LOG_DIR 占位符未入 deploy.md（本地 profile 开发用，影响低）
+- 未立项观察项：application-local.yml 的 GOODYBOX_SYNC_LOG_DIR 占位符未入 deploy.md（本地 profile 开发用，影响低）——**已收口（2026-12-14 S3）**：deploy.md §7 附录已收录
+
+## 运行记录 2026-12-14（三应用优化·服务端批，基线 `c32bdfa`）
+
+> 结算注记：上节"全部成果未提交（基线 5127e40）"已过时——T-134 起分批入库（见 git log 至 c32bdfa），本运行（S1-S3）成果同待用户提交。
+
+| 批 | 内容 | 状态 |
+|---|---|---|
+| S1 | 限速绕过封堵（P1 安全）：Filter 路由匹配改"逐段剥分号参数→一次 URL 解码"口径与 PathPatternParser 对齐，编码（l%6Fgin）/分号（login;x=1）变体同计速 + 编码变体测试 ×2；prod TLS 静默明文 WARN（ProdTlsWarn，ApplicationReadyEvent）；RateLimiter compute 原子化；wait 挂单二次复查（读 baseline 与挂单之间错过唤醒的窗口闭合） | ✅ 69/69 全绿；竞态三件套 3 轮无摆动；验收确认 fail-closed（畸形/双编码落 404） |
+| S2 | branch 补弱 + jacoco check 门槛：AuthServiceTest 直调（null 四件套/非 Web currentIp/删行兜底/显式 null）、SyncServiceNormalizeTest（null 族/65 字符/超长/type 短路/clampUpdatedAt）、LoginLogService 直调（32 边界）、GlobalExceptionHandler null 兜底、负 cursor 400、BodyLimit 无长度头 GET/PUT、501 条批与 toDto 兜底；jacoco check 绑 verify（BUNDLE LINE≥0.92、auth/common 包与 SyncService BRANCH≥0.85）；§4.4 注释收口 4 处；竞态测试 hanging.get 2s→5s | ✅ 93/93 全绿；四门槛全过无放宽（common 余量 1.2pp） |
+| S3 | 文档收口：protocol §8 实现边界备忘（pull limit 500/单批 500/密码≥6/405/注册关闭 403，逐条对码）+ §1 补 405 + §2 补注册关闭 + 端点计数口径（10 路由=9 业务+health）；README TLS 补 ENABLED 前提；deploy §7 附录（LOG_DIR 仅 local profile、反代 XFF 提示）；.gitignore 补 temp_scripts/ | ✅ 30+/5- 全核对；史实段落零改动 |
+
+**总结：3/3 批验收通过，零回滚、零返工。** 测试 63→**93**（+30）；branch 汇总 79.9%→**92.2%**（auth 98.1%、common 86.2%、sync 92.0%、SyncService 92.7%、LoginLogService 与 GlobalExceptionHandler 100%）；BUNDLE LINE 95.9%。
+
+- 本轮新增否决：password ≤128 上限（限速封堵后收益边际，可选增强待用户）；username collation 显式声明（需腾讯云实测生产 collation 再定，待用户）
+- 上轮否决沿用：push N+1 批量化 / Filter JSON helper / Bucket4j / Spring Security 全家桶 / JWT / @TableId WARN
+- **下次续接入口**：①jacoco 门槛余量——common 包仅 1.2pp，触碰 common 包新增分支须同步补测，否则 verify 即红（门槛的预期行为）②慢 CI：LongPollRaceTest 已放宽 5s，仍摆动再降轮次③protocol `&type=` 扩展留二期④用户侧：prod 不设 GOODYBOX_SYNC_TLS_ENABLED 启动将见 WARN（引导设三变量）；存量库迁移 SQL 同上节
