@@ -2,6 +2,7 @@ package com.goodybox.sync.sync;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.goodybox.sync.auth.AuthService;
 import com.goodybox.sync.auth.LoginLogService;
 import com.goodybox.sync.common.ApiException;
 import com.goodybox.sync.config.AppProperties;
@@ -40,7 +41,8 @@ import java.util.regex.Pattern;
  *  * pull 只返回 cursor 之后的变更（rev 升序、limit 分页），含墓碑，附 rev；
  *  * push 按 uuid upsert：仅当 updated_at 新于现存才应用，逐条回 applied；
  *    updated_at 晚于服务器 5 分钟以上按服务器时间收编（防时钟跑偏压制对端）；
- *  * 墓碑保留 tombstoneKeepDays 天，启动 + 每小时物理清扫；
+ *  * 墓碑保留 tombstoneKeepDays 天，启动 + 每小时物理清扫（含安全底线：cutoff 不晚
+ *    于 now-1 天，见 {@link #sweepTombstones}）；同拍顺带清理登录日志与已吊销设备行；
  *  * 长轮询 /sync/wait：按账号挂 DeferredResult，push 提交后唤醒（返回当前
  *    游标），客户端自行决定是否拉取——数据面始终走幂等 pull。
  */
@@ -49,6 +51,9 @@ public class SyncService {
 
     private static final Logger log = LoggerFactory.getLogger(SyncService.class);
     private static final long CLOCK_CLAMP_MS = 5 * 60 * 1000L;
+    /** 墓碑保留天数安全底线：即使配置/调用方给 0 或负数，cutoff 也不得晚于 now-1 天 */
+    private static final int MIN_SAFE_TOMBSTONE_KEEP_DAYS = 1;
+    private static final long DAY_MS = 24L * 60L * 60L * 1000L;
     private static final int DEFAULT_LIMIT = 200;
     private static final int MAX_LIMIT = 500;
     private static final int MAX_BATCH_ITEMS = 500;
@@ -60,16 +65,19 @@ public class SyncService {
     private final SyncItemMapper itemMapper;
     private final AppProperties properties;
     private final LoginLogService loginLogService;
+    private final AuthService authService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /** 长轮询挂单：userId → 等待中的 DeferredResult（账号级唤醒） */
     private final Map<Long, CopyOnWriteArrayList<DeferredResult<WaitResponse>>> waiters =
             new ConcurrentHashMap<>();
 
-    public SyncService(SyncItemMapper itemMapper, AppProperties properties, LoginLogService loginLogService) {
+    public SyncService(SyncItemMapper itemMapper, AppProperties properties, LoginLogService loginLogService,
+                       AuthService authService) {
         this.itemMapper = itemMapper;
         this.properties = properties;
         this.loginLogService = loginLogService;
+        this.authService = authService;
     }
 
     // ---- 校验与规范化（协议 §3）----
@@ -288,9 +296,23 @@ public class SyncService {
 
     // ---- 墓碑清扫 ----
 
-    /** 物理清除超过保留期的墓碑（幂等；启动 + 每小时执行） */
+    /**
+     * 物理清除超过保留期的墓碑（幂等；启动 + 每小时执行）。
+     *
+     * <p><b>硬底线</b>：cutoff 不得晚于 now-1 天（keepDays 至少按 1 天算）。配置层已有
+     * {@code @Min(1)}，这里再兜一层，防"校验被绕过"的路径（测试直调 new AppProperties、
+     * 后续换配置源、或经内部调用传参）——keepDays=0 会让 cutoff=now、负数会让 cutoff
+     * 落在未来，一次清扫即清空全部墓碑，对端尚未拉取的删除永久丢失且不可回滚。
+     * 触发底线时打 warn 留痕（配置异常要能在巡检日志里看见）。
+     */
     public int sweepTombstones(Long userId, long nowMs, int keepDays) {
-        long cutoff = nowMs - keepDays * 24L * 60L * 60L * 1000L;
+        int effectiveKeepDays = Math.max(keepDays, MIN_SAFE_TOMBSTONE_KEEP_DAYS);
+        if (effectiveKeepDays != keepDays) {
+            log.warn("tombstone_sweep_floor 触发：keepDays={} 低于安全底线，按 {} 天保留"
+                            + "（配置 @Min(1) 应已拦截，此为兜底；否则一次清扫会清空全部墓碑）userId={}",
+                    keepDays, MIN_SAFE_TOMBSTONE_KEEP_DAYS, userId);
+        }
+        long cutoff = nowMs - effectiveKeepDays * DAY_MS;
         return itemMapper.delete(Wrappers.<SyncItemDO>lambdaQuery()
                 .eq(SyncItemDO::getUserId, userId)
                 .eq(SyncItemDO::getDeleted, 1)
@@ -301,12 +323,14 @@ public class SyncService {
     public void onStartup() {
         sweepAll();
         loginLogService.sweepLoginLogs(); // 登录日志 90 天清扫与墓碑同拍（旁路，失败仅告警）
+        authService.sweepRevokedDevices(); // 已吊销设备行 90 天清扫同拍（旁路，失败仅告警）
     }
 
     @Scheduled(fixedDelay = 60 * 60 * 1000L)
     public void scheduledSweep() {
         sweepAll();
         loginLogService.sweepLoginLogs(); // 登录日志 90 天清扫与墓碑同拍（旁路，失败仅告警）
+        authService.sweepRevokedDevices(); // 已吊销设备行 90 天清扫同拍（旁路，失败仅告警）
     }
 
     private void sweepAll() {

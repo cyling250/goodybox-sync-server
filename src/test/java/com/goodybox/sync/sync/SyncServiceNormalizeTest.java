@@ -1,5 +1,6 @@
 package com.goodybox.sync.sync;
 
+import com.goodybox.sync.auth.AuthService;
 import com.goodybox.sync.auth.LoginLogService;
 import com.goodybox.sync.common.ApiException;
 import com.goodybox.sync.config.AppProperties;
@@ -25,7 +26,7 @@ class SyncServiceNormalizeTest {
     @BeforeEach
     void setUp() {
         service = new SyncService(mock(SyncItemMapper.class),
-                new AppProperties(), mock(LoginLogService.class));
+                new AppProperties(), mock(LoginLogService.class), mock(AuthService.class));
     }
 
     /** 协议 §3 合法条目基线（可按字段覆写） */

@@ -21,14 +21,15 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 长轮询竞态修复固化（协议 v1.3 §4.4）：先推后挂立即返回、双挂单同刻双唤醒、
  * 超时/唤醒交叠无 5xx。全程无硬等待，future + 超时上限确定性收尾。
  *
- * 上下文拆分：本类用 200ms 短超时跑用例 1/3（确定性超时）；用例 2（双挂单双唤醒）
+ * 上下文拆分：本类用 1000ms 短超时跑用例 1/3（确定性超时；1000 是 app.long-poll-timeout-ms
+ * 的启动校验下界 @Min(1000)，再短上下文起不来）；用例 2（双挂单双唤醒）
  * 放同文件 LongPollRaceWakeTest 的独立上下文（超时恢复 25s）——200ms 语境下
- * "确认挂住"的等待窗口会吃掉唤醒-超时竞态余量（顺序各等 ~100ms 恰好耗尽 200ms），
+ * "确认挂住"的等待窗口会吃掉唤醒-超时竞态余量（顺序各等 ~100ms 恰好耗尽短超时），
  * 无法稳定区分"挂单丢失等超时"与"被唤醒"；25s 语境下丢失的挂单只能等 25s 超时，
  * 10s 上限内取不到即坐实丢失。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "app.long-poll-timeout-ms=200")
+        properties = "app.long-poll-timeout-ms=1000")
 class LongPollRaceTest extends AbstractApiTest {
 
     /** 用例 1：先推后挂立即返回（不挂起，返回当前基线游标） */
@@ -56,7 +57,7 @@ class LongPollRaceTest extends AbstractApiTest {
         long cursor = 0;
         for (int round = 0; round < 20; round++) {
             final long c = cursor;
-            // 挂单（cursor=当前基线）→ 等其 200ms 超时安静返回基线
+            // 挂单（cursor=当前基线）→ 等其 1000ms 超时安静返回基线
             CompletableFuture<ResponseEntity<Map>> hanging =
                     CompletableFuture.supplyAsync(() -> api("GET", "/api/v1/sync/wait?cursor=" + c, t, null));
             ResponseEntity<Map> quiet = hanging.get(5, TimeUnit.SECONDS);

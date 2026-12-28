@@ -1,5 +1,6 @@
 package com.goodybox.sync.sync;
 
+import com.goodybox.sync.auth.AuthService;
 import com.goodybox.sync.auth.LoginLogService;
 import com.goodybox.sync.config.AppProperties;
 import com.goodybox.sync.dal.mapper.SyncItemMapper;
@@ -30,7 +31,8 @@ class SyncServiceWaitRecheckTest {
     @BeforeEach
     void setUp() {
         itemMapper = mock(SyncItemMapper.class);
-        service = new SyncService(itemMapper, new AppProperties(), mock(LoginLogService.class));
+        service = new SyncService(itemMapper, new AppProperties(), mock(LoginLogService.class),
+                mock(AuthService.class));
         maxRevCalls = new AtomicInteger();
     }
 

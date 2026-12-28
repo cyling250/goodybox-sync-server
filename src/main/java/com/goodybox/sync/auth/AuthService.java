@@ -25,11 +25,17 @@ import java.util.List;
  * 登出（删当前设备记录）/改密（吊销其他会话 + 当前设备换发新 token）/
  * 设备列表与吊销（重复吊销/他人设备/不存在 → 404）。
  * 注册/登录/登出/改密埋点写登录日志（LoginLogService，审计旁路不改变既有流程）。
+ *
+ * <p>devices 行只置 revoked=1 不删除会让表与 token_hash 唯一索引无界增长，故吊销
+ * 超过保留期（90 天，与登录日志同口径）的行由 {@link #sweepRevokedDevices} 物理清除，
+ * 挂在 SyncService 的定时清扫同拍执行。
  */
 @Service
 public class AuthService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
+    /** 已吊销设备行保留天数（与登录日志同口径 90 天；一期不做配置项） */
+    private static final int REVOKED_DEVICE_KEEP_DAYS = 90;
     private static final java.util.regex.Pattern USERNAME =
             java.util.regex.Pattern.compile("^[A-Za-z0-9_.\\-]{2,32}$");
 
@@ -156,6 +162,10 @@ public class AuthService {
         userMapper.updateById(upd);
         DeviceDO revoke = new DeviceDO();
         revoke.setRevoked(1);
+        // 吊销即把 last_seen 钉成吊销时刻（devices 表无 revoked_at 列）：吊销后旧 token
+        // 查不到在册设备，last_seen 不会再被 touchLastSeen 推进，故 revoked 行的
+        // last_seen 恒等于吊销时刻，可直接作为清扫保留期的判据
+        revoke.setLastSeen(System.currentTimeMillis());
         deviceMapper.update(revoke, Wrappers.<DeviceDO>lambdaUpdate()
                 .eq(DeviceDO::getUserId, device.getUserId())
                 .ne(DeviceDO::getId, device.getId()));
@@ -175,16 +185,47 @@ public class AuthService {
                 .toList();
     }
 
-    /** 吊销指定设备；不存在/已吊销/他人设备 → 404（不泄露存在性） */
+    /**
+     * 吊销指定设备；不存在/已吊销/他人设备 → 404（不泄露存在性）。
+     *
+     * <p>同时把 last_seen 写成吊销时刻，作为 {@link #sweepRevokedDevices} 的保留期起点
+     * （devices 表无 revoked_at 列；吊销后该 token 已失效，last_seen 不再增长）。
+     */
     @Transactional
     public void revokeDevice(Long userId, Long deviceId) {
         int updated = deviceMapper.update(null, Wrappers.<DeviceDO>lambdaUpdate()
                 .set(DeviceDO::getRevoked, 1)
+                .set(DeviceDO::getLastSeen, System.currentTimeMillis())
                 .eq(DeviceDO::getId, deviceId)
                 .eq(DeviceDO::getUserId, userId)
                 .eq(DeviceDO::getRevoked, 0));
         if (updated == 0) {
             throw ApiException.notFound("设备不存在");
+        }
+    }
+
+    /**
+     * 物理清除吊销超过保留期的设备行（与登录日志同拍、同 90 天口径；旁路：失败仅告警）。
+     *
+     * <p>保留期起点用 last_seen：吊销时该列被写成吊销时刻（见 {@link #revokeDevice} 与
+     * {@link #changePassword} 的批量吊销），吊销后 token 失效、不再有 last_seen 推进，
+     * 故 revoked=1 的行满足 "last_seen = 吊销时刻"。本改动前就存在的历史吊销行没有
+     * 这个写入，last_seen 是最后一次活跃时刻（≤ 吊销时刻），即只会被更早清掉；它们
+     * 的 token 早已失效，删除不影响在册设备，也不影响对端（对端靠 401 重新登录）。
+     * 不删未吊销行：活跃设备无论多老都保留。
+     */
+    public void sweepRevokedDevices() {
+        try {
+            long cutoff = System.currentTimeMillis() - REVOKED_DEVICE_KEEP_DAYS * 24L * 60L * 60L * 1000L;
+            int removed = deviceMapper.delete(Wrappers.<DeviceDO>lambdaQuery()
+                    .eq(DeviceDO::getRevoked, 1)
+                    .lt(DeviceDO::getLastSeen, cutoff));
+            if (removed > 0) {
+                log.info("revoked_device_swept removed={}", removed);
+            }
+        } catch (Exception e) {
+            // 维护旁路：清扫失败不影响同步与登录主流程
+            log.warn("已吊销设备清扫失败（旁路忽略）", e);
         }
     }
 
